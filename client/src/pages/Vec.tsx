@@ -14,6 +14,7 @@ export function Vec() {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState('')
+  const [users, setUsers] = useState<string[]>([])
 
   const load = useCallback(() => {
     api.item(id).then(setItem).catch((e) => setError(e.message))
@@ -23,12 +24,21 @@ export function Vec() {
     load()
   }, [load])
 
+  useEffect(() => {
+    api.users().then(setUsers)
+  }, [])
+
   if (error) return <p className="text-red">{error}</p>
   if (!item) return null
 
   const move = async (phase: Phase) => {
     if (phase === item.phase) return
     await api.updateItem(item.id, { phase })
+    load()
+  }
+
+  const setOwner = async (owner: string) => {
+    await api.updateItem(item.id, { owner: owner || null })
     load()
   }
 
@@ -83,6 +93,22 @@ export function Vec() {
       <p className="mt-1 text-sm text-warm/70">
         Zapsal(a) {item.createdBy}, {new Date(item.createdAt).toLocaleDateString('cs-CZ')}
       </p>
+
+      <label className="mt-4 flex items-center gap-3">
+        <span className="shrink-0 text-sm font-semibold text-warm">Má na starosti:</span>
+        <select
+          className={`input max-w-xs py-1.5 text-sm ${item.owner ? 'font-semibold' : 'text-warm/60'}`}
+          value={item.owner ?? ''}
+          onChange={(e) => setOwner(e.target.value)}
+        >
+          <option value="">Zatím nikdo</option>
+          {users.map((u) => (
+            <option key={u} value={u}>
+              {u}
+            </option>
+          ))}
+        </select>
+      </label>
 
       {/* Phase stepper: one tap moves the věc, and the move lands in the deník. */}
       <div className="mt-5 grid grid-cols-4 gap-1">

@@ -13,10 +13,15 @@ ask whether the starosta would still use it. Default answer: no.
 
 ## Model
 
-- **Item (věc)**: title + phase `NAPAD → PRIPRAVA → REALIZACE → HOTOVO`, `lastActivityAt`.
-- **Entry (záznam)**: free text, author, optional `itemId`. `kind` is `NOTE` (human),
-  `CREATED` or `PHASE` (system rows written by the server, `text` = new phase).
-- Věci in Příprava/Realizace with no activity for 30 days show "N dní bez pohybu" on the board.
+- **Item (věc)**: title + phase `NAPAD → PRIPRAVA → REALIZACE → HOTOVO`, optional `owner`
+  (one of `USERS`, "má na starosti"), `lastActivityAt`.
+- **Entry (záznam)**: free text, author, optional `itemId`. `kind` is `NOTE` (human), or a
+  system row written by the server: `CREATED`, `PHASE` (`text` = new phase), `OWNER`
+  (`text` = new owner, empty = nobody).
+- Věci in Příprava/Realizace with no activity for 30 days show "N dní bez pohybu" on the board;
+  without an owner they show "nikdo nemá na starosti".
+- The board moves věci by drag and drop (@dnd-kit/core). Touch needs a 250 ms hold so the
+  stacked mobile columns still scroll; the phase buttons on the věc page do the same job.
 
 ## Auth
 

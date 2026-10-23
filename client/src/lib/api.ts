@@ -26,7 +26,7 @@ export const api = {
   items: () => request<Item[]>('/items'),
   item: (id: number) => request<ItemDetail>(`/items/${id}`),
   createItem: (title: string, phase: Phase = 'NAPAD') => request<Item>('/items', json('POST', { title, phase })),
-  updateItem: (id: number, data: { title?: string; phase?: Phase }) =>
+  updateItem: (id: number, data: { title?: string; phase?: Phase; owner?: string | null }) =>
     request<Item>(`/items/${id}`, json('PATCH', data)),
   deleteItem: (id: number) => request<Ok>(`/items/${id}`, { method: 'DELETE' }),
 

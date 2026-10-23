@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { prisma, requireUser, isPhase, parseId } from '../lib'
+import { prisma, requireUser, isPhase, parseId, USERS } from '../lib'
 
 const router = Router()
 router.use(requireUser)
@@ -44,22 +44,30 @@ router.patch('/:id', async (req, res) => {
   const item = id && (await prisma.item.findUnique({ where: { id } }))
   if (!item) return res.status(404).json({ error: 'Nenalezeno' })
 
-  const { title, phase } = req.body ?? {}
+  const { title, phase, owner } = req.body ?? {}
   if (phase !== undefined && !isPhase(phase)) {
     return res.status(400).json({ error: 'Neplatná fáze' })
   }
+  if (owner !== undefined && owner !== null && !USERS.includes(owner)) {
+    return res.status(400).json({ error: 'Neznámý člověk' })
+  }
   const newTitle = typeof title === 'string' && title.trim() ? title.trim() : item.title
   const phaseChanged = phase !== undefined && phase !== item.phase
+  const ownerChanged = owner !== undefined && owner !== item.owner
+
+  // Phase and owner changes are written into the deník as system rows.
+  const log = [
+    ...(phaseChanged ? [{ author: req.userName, kind: 'PHASE', text: phase }] : []),
+    ...(ownerChanged ? [{ author: req.userName, kind: 'OWNER', text: owner ?? '' }] : []),
+  ]
 
   const updated = await prisma.item.update({
     where: { id: item.id },
     data: {
       title: newTitle,
-      ...(phaseChanged && {
-        phase,
-        lastActivityAt: new Date(),
-        entries: { create: { author: req.userName, kind: 'PHASE', text: phase } },
-      }),
+      ...(phaseChanged && { phase }),
+      ...(ownerChanged && { owner }),
+      ...(log.length && { lastActivityAt: new Date(), entries: { create: log } }),
     },
   })
   res.json(updated)

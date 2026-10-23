@@ -12,6 +12,7 @@ model Item {
   id             Int      @id @default(autoincrement())
   title          String
   phase          String   @default("NAPAD")
+  owner          String?
   createdBy      String
   createdAt      DateTime @default(now())
   lastActivityAt DateTime @default(now())
@@ -19,7 +20,7 @@ model Item {
   entries Entry[]
 }
 
-// kind: NOTE (written by a person) | CREATED | PHASE (text holds the new phase)
+// kind: NOTE (written by a person) | CREATED | PHASE (text = new phase) | OWNER (text = new owner, "" = nobody)
 model Entry {
   id        Int      @id @default(autoincrement())
   itemId    Int?

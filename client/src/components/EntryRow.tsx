@@ -28,7 +28,12 @@ export function EntryRow({
     const what =
       entry.kind === 'CREATED'
         ? 'zapsal(a) novou věc'
-        : `posunul(a) do fáze ${PHASE_SINGULAR[entry.text as Phase] ?? entry.text}`
+        : entry.kind === 'OWNER'
+          ? entry.text
+            ? 'určil(a), kdo má na starosti'
+            : 'zrušil(a), kdo má na starosti'
+          : `posunul(a) do fáze ${PHASE_SINGULAR[entry.text as Phase] ?? entry.text}`
+    const suffix = entry.kind === 'OWNER' && entry.text ? `: ${entry.text}` : ''
     return (
       <div className="flex items-baseline gap-2 py-2 pl-12 text-sm text-warm/80">
         <span className="tabular-nums">{time(entry.createdAt)}</span>
@@ -42,6 +47,7 @@ export function EntryRow({
               </Link>
             </>
           )}
+          {suffix && <strong className="font-semibold text-warm">{suffix}</strong>}
         </span>
       </div>
     )

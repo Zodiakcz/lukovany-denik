@@ -4,6 +4,7 @@ export interface Item {
   id: number
   title: string
   phase: Phase
+  owner: string | null
   createdBy: string
   createdAt: string
   lastActivityAt: string
@@ -14,7 +15,7 @@ export interface Entry {
   id: number
   itemId: number | null
   author: string
-  kind: 'NOTE' | 'CREATED' | 'PHASE'
+  kind: 'NOTE' | 'CREATED' | 'PHASE' | 'OWNER'
   text: string
   createdAt: string
   item?: Pick<Item, 'id' | 'title' | 'phase'> | null
