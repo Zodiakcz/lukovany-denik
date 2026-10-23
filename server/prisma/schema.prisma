@@ -1,0 +1,34 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// phase: NAPAD | PRIPRAVA | REALIZACE | HOTOVO
+model Item {
+  id             Int      @id @default(autoincrement())
+  title          String
+  phase          String   @default("NAPAD")
+  createdBy      String
+  createdAt      DateTime @default(now())
+  lastActivityAt DateTime @default(now())
+
+  entries Entry[]
+}
+
+// kind: NOTE (written by a person) | CREATED | PHASE (text holds the new phase)
+model Entry {
+  id        Int      @id @default(autoincrement())
+  itemId    Int?
+  item      Item?    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  author    String
+  kind      String   @default("NOTE")
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([itemId])
+}

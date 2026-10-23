@@ -1,0 +1,16 @@
+# On the Docker VM (192.168.88.206). Secrets live in .env next to this file:
+#   APP_PASSWORD=...        shared password for the council
+#   COOKIE_SECRET=...       openssl rand -hex 32
+#   USERS=Jméno Příjmení,Jméno Příjmení,...
+services:
+  app:
+    image: ghcr.io/zodiakcz/lukovany-denik:latest
+    env_file: .env
+    ports:
+      - "172.17.0.1:8095:3000"
+    volumes:
+      - denik-data:/data
+    restart: unless-stopped
+
+volumes:
+  denik-data:
