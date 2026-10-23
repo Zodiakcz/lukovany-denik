@@ -5,12 +5,16 @@ import { Login } from '@/pages/Login'
 import { Denik } from '@/pages/Denik'
 import { Prehled } from '@/pages/Prehled'
 import { Vec } from '@/pages/Vec'
+import { Ucet } from '@/pages/Ucet'
+import { Lide } from '@/pages/Lide'
+import { SetPassword } from '@/pages/SetPassword'
 
 function AppRoutes() {
-  const { userName, loading } = useUser()
+  const { me, loading } = useUser()
 
   if (loading) return null
-  if (!userName) return <Login />
+  if (!me) return <Login />
+  if (me.mustChangePassword) return <SetPassword />
 
   return (
     <Layout>
@@ -18,6 +22,8 @@ function AppRoutes() {
         <Route path="/" element={<Denik />} />
         <Route path="/prehled" element={<Prehled />} />
         <Route path="/vec/:id" element={<Vec />} />
+        <Route path="/ucet" element={<Ucet />} />
+        {me.isAdmin && <Route path="/lide" element={<Lide />} />}
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </Layout>

@@ -1,5 +1,4 @@
 import { PrismaClient } from '@prisma/client'
-import { Request, Response, NextFunction } from 'express'
 
 export const prisma = new PrismaClient()
 
@@ -7,33 +6,23 @@ export const PHASES = ['NAPAD', 'PRIPRAVA', 'REALIZACE', 'HOTOVO'] as const
 export type Phase = (typeof PHASES)[number]
 export const isPhase = (p: unknown): p is Phase => PHASES.includes(p as Phase)
 
-// Council members, configured per deployment: USERS="Jan Novák,Eva Malá,..."
-export const USERS = (process.env.USERS || 'Starosta,Místostarostka,Zastupitel')
-  .split(',')
-  .map((u) => u.trim())
-  .filter(Boolean)
-
-export const COOKIE = 'denik_user'
-
-declare global {
-  namespace Express {
-    interface Request {
-      userName: string
-    }
+export class HttpError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public code?: string,
+  ) {
+    super(message)
   }
-}
-
-// The cookie is signed, so a hand-written cookie with a valid name is rejected.
-export function requireUser(req: Request, res: Response, next: NextFunction) {
-  const name = req.signedCookies?.[COOKIE]
-  if (!name || !USERS.includes(name)) {
-    return res.status(401).json({ error: 'Nejste přihlášeni' })
-  }
-  req.userName = name
-  next()
 }
 
 export function parseId(raw: string): number | null {
   const n = Number(raw)
   return Number.isInteger(n) && n > 0 ? n : null
+}
+
+// Names of people who can be put in charge of a věc.
+export async function activeNames() {
+  const users = await prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' } })
+  return users.map((u) => u.name)
 }

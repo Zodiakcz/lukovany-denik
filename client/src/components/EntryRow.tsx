@@ -38,7 +38,13 @@ export function EntryRow({
       <div className="flex items-baseline gap-2 py-2 pl-12 text-sm text-warm/80">
         <span className="tabular-nums">{time(entry.createdAt)}</span>
         <span>
-          <strong className="font-semibold text-warm">{entry.author}</strong> {what}
+          <strong className="font-semibold text-warm">{entry.author}</strong>{' '}
+          {entry.via === 'AI' && (
+            <span className="rounded-full bg-violet-50 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-violet-700 ring-1 ring-violet-200">
+              přes AI
+            </span>
+          )}{' '}
+          {what}
           {showItem && entry.item && (
             <>
               {' '}
@@ -74,6 +80,11 @@ export function EntryRow({
         <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
           <span className="font-semibold">{entry.author}</span>
           <span className="tabular-nums text-warm/70">{time(entry.createdAt)}</span>
+          {entry.via === 'AI' && (
+            <span className="rounded-full bg-violet-50 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-violet-700 ring-1 ring-violet-200">
+              přes AI
+            </span>
+          )}
           {showItem && entry.item && (
             <Link to={`/vec/${entry.item.id}`} className="inline-flex items-center gap-1.5 hover:underline">
               <span className="font-semibold text-green">{entry.item.title}</span>

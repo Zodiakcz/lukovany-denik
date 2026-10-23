@@ -1,7 +1,8 @@
-# On the Docker VM (192.168.88.206). Secrets live in .env next to this file:
-#   APP_PASSWORD=...        shared password for the council
-#   COOKIE_SECRET=...       openssl rand -hex 32
-#   USERS=Jméno Příjmení,Jméno Příjmení,...
+# On the Docker VM (192.168.88.206). Settings live in .env next to this file:
+#   PUBLIC_URL=https://lukovany.lankapp.cloud   used in the AI connector addresses
+#   ADMIN_NAME=David Polleč                     first správce, created only on an empty database;
+#   ADMIN_EMAIL=...                             the password is temporary and must be changed
+#   ADMIN_PASSWORD=...                          at the first sign-in
 services:
   app:
     image: ghcr.io/zodiakcz/lukovany-denik:latest

@@ -1,4 +1,4 @@
-import type { Entry, Item, ItemDetail, Phase } from './types'
+import type { Entry, Item, ItemDetail, Me, NewToken, Person, Phase, Token } from './types'
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
@@ -8,6 +8,8 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
+    // A temporary password: send the person to set their own, wherever they were.
+    if (data.code === 'MUST_CHANGE') window.dispatchEvent(new Event('must-change-password'))
     throw new Error(data.error || `Chyba ${res.status}`)
   }
   return res.json()
@@ -17,11 +19,24 @@ type Ok = { ok: boolean }
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) })
 
 export const api = {
-  users: () => request<string[]>('/auth/users'),
-  me: () => request<{ userName: string }>('/auth/me'),
-  login: (userName: string, password: string) =>
-    request<{ userName: string }>('/auth/login', json('POST', { userName, password })),
+  me: () => request<Me>('/auth/me'),
+  login: (email: string, password: string) => request<Ok>('/auth/login', json('POST', { email, password })),
   logout: () => request<Ok>('/auth/logout', { method: 'POST' }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<Ok>('/auth/password', json('POST', { currentPassword, newPassword })),
+
+  users: () => request<string[]>('/users/names'),
+  people: () => request<Person[]>('/users'),
+  addPerson: (data: { name: string; email: string; isAdmin: boolean }) =>
+    request<{ id: number; password: string }>('/users', json('POST', data)),
+  resetPassword: (id: number) => request<{ password: string }>(`/users/${id}/reset`, { method: 'POST' }),
+  updatePerson: (id: number, data: { active?: boolean; isAdmin?: boolean }) =>
+    request<Ok>(`/users/${id}`, json('PATCH', data)),
+  logoutEverywhere: (id: number) => request<Ok>(`/users/${id}/logout-all`, { method: 'POST' }),
+
+  tokens: () => request<Token[]>('/tokens'),
+  createToken: (name: string) => request<NewToken>('/tokens', json('POST', { name })),
+  revokeToken: (id: number) => request<Ok>(`/tokens/${id}`, { method: 'DELETE' }),
 
   items: () => request<Item[]>('/items'),
   item: (id: number) => request<ItemDetail>(`/items/${id}`),

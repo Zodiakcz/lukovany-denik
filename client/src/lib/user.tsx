@@ -1,37 +1,49 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
 import { api } from './api'
+import type { Me } from './types'
 
 interface UserContextType {
+  me: Me | null
   userName: string | null
   loading: boolean
-  login: (name: string, password: string) => Promise<void>
+  login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  refresh: () => Promise<void>
 }
 
 const UserContext = createContext<UserContextType>(null!)
 
 export function UserProvider({ children }: { children: ReactNode }) {
-  const [userName, setUserName] = useState<string | null>(null)
+  const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    api.me()
-      .then(({ userName }) => setUserName(userName))
-      .catch(() => setUserName(null))
-      .finally(() => setLoading(false))
+  const refresh = useCallback(async () => {
+    setMe(await api.me().catch(() => null))
   }, [])
 
-  const login = async (name: string, password: string) => {
-    await api.login(name, password)
-    setUserName(name)
+  useEffect(() => {
+    refresh().finally(() => setLoading(false))
+    // The server says the password is still temporary: re-read, which shows the change form.
+    const onMustChange = () => refresh()
+    window.addEventListener('must-change-password', onMustChange)
+    return () => window.removeEventListener('must-change-password', onMustChange)
+  }, [refresh])
+
+  const login = async (email: string, password: string) => {
+    await api.login(email, password)
+    await refresh()
   }
 
   const logout = async () => {
     await api.logout()
-    setUserName(null)
+    setMe(null)
   }
 
-  return <UserContext.Provider value={{ userName, loading, login, logout }}>{children}</UserContext.Provider>
+  return (
+    <UserContext.Provider value={{ me, userName: me?.name ?? null, loading, login, logout, refresh }}>
+      {children}
+    </UserContext.Provider>
+  )
 }
 
 export function useUser() {

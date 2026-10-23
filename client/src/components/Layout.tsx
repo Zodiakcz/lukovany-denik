@@ -8,7 +8,7 @@ const tab = ({ isActive }: { isActive: boolean }) =>
   }`
 
 export function Layout({ children }: { children: ReactNode }) {
-  const { userName, logout } = useUser()
+  const { me, logout } = useUser()
 
   return (
     <div className="min-h-screen">
@@ -22,7 +22,9 @@ export function Layout({ children }: { children: ReactNode }) {
             </div>
           </Link>
           <div className="ml-auto flex items-center gap-3 text-sm text-warm">
-            <span className="hidden sm:inline">{userName}</span>
+            <Link to="/ucet" className="hover:text-green">
+              <span className="hidden sm:inline">{me?.name} · </span>Můj účet
+            </Link>
             <button className="hover:text-red" onClick={logout}>
               Odhlásit
             </button>
@@ -35,6 +37,11 @@ export function Layout({ children }: { children: ReactNode }) {
           <NavLink to="/prehled" className={tab}>
             Přehled věcí
           </NavLink>
+          {me?.isAdmin && (
+            <NavLink to="/lide" className={tab}>
+              Lidé
+            </NavLink>
+          )}
         </nav>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>

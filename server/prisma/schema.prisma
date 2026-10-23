@@ -7,6 +7,51 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// A council member. Entries and items refer to people by name, so the log keeps reading the
+// same after someone leaves.
+model User {
+  id                 Int       @id @default(autoincrement())
+  name               String    @unique
+  email              String    @unique
+  passwordHash       String
+  mustChangePassword Boolean   @default(true)
+  isAdmin            Boolean   @default(false)
+  active             Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  lastLoginAt        DateTime?
+
+  sessions  Session[]
+  apiTokens ApiToken[]
+}
+
+// One per signed-in device. Only the sha256 of the cookie value is stored.
+model Session {
+  id        String   @id
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  userAgent String   @default("")
+
+  @@index([userId])
+}
+
+// Personal tokens for AI assistants (MCP connector or REST with Bearer). Only the sha256 is
+// stored; the token is shown once. A token acts as its owner but can never manage people or tokens.
+model ApiToken {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  tokenHash  String    @unique
+  prefix     String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([userId])
+}
+
 // phase: NAPAD | PRIPRAVA | REALIZACE | HOTOVO
 model Item {
   id             Int      @id @default(autoincrement())
@@ -27,6 +72,7 @@ model Entry {
   item      Item?    @relation(fields: [itemId], references: [id], onDelete: Cascade)
   author    String
   kind      String   @default("NOTE")
+  via       String   @default("WEB") // WEB | AI
   text      String
   createdAt DateTime @default(now())
 

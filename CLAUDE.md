@@ -25,9 +25,35 @@ ask whether the starosta would still use it. Default answer: no.
 
 ## Auth
 
-Shared password (`APP_PASSWORD`) plus picking your name from `USERS` (comma-separated env).
-The name lives in a **signed** cookie (`COOKIE_SECRET`), valid a year. Server refuses to start
-in production without both secrets.
+E-mail + password (scrypt), any e-mail provider. People live in `User`; entries and items refer
+to them **by name** so the log reads the same after someone leaves. One `Session` per device
+(cookie holds a random token, the DB its sha256), valid a year.
+
+- No self-service reset: a správce generates a temporary password on the Lidé page
+  (`tempPassword()`, e.g. `toka-4829-mire`). Until it is changed, `requireUser` answers 403
+  `MUST_CHANGE` and the client shows only the set-password screen. A reset also ends all the
+  person's sessions and revokes their AI tokens. Deactivating ends sessions too.
+- The first správce comes from `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD`, only on an
+  empty database.
+- `sameOriginWrites`: a cookie request that writes must have `Sec-Fetch-Site: same-origin`,
+  because every `*.lankapp.cloud` app is the same site to the browser.
+
+## AI access
+
+Personal tokens (`ApiToken`, `dl_…`, sha256 stored, shown once), made and revoked on Můj účet.
+A token acts as its owner with `via: 'token'`; writes get `Entry.via = 'AI'` and show "přes AI".
+Tokens can never manage people or tokens (`requireSessionUser`, `requireAdmin`), and the MCP
+tools have no delete.
+
+- REST: `Authorization: Bearer dl_…` on `/api/*`. A request with that header never falls back
+  to the cookie.
+- MCP: `src/mcp.ts`, stateless Streamable HTTP at `POST /mcp/<token>` (phone apps cannot set
+  headers) or `POST /mcp` with Bearer. Tools: list_items, get_item, recent_log, list_people,
+  add_note, create_item, update_item. All logic goes through `src/service.ts`, shared with the
+  REST routes; add new behaviour there, not in a route.
+- **zod must stay on v4.** With zod 3, `registerTool`'s type inference makes `tsc` run out of
+  memory (4 GB heap, minutes); with zod 4 it compiles in seconds.
+- The token is in the MCP URL, so keep Caddy access logging off for this host.
 
 ## Stack and layout
 
@@ -36,7 +62,7 @@ the server serves the built client from `public/`. Styling follows otevrenelukov
 (green `#1a8a3f`, Playfair Display + Source Sans 3, self-hosted via @fontsource), with the
 obecní znak (`client/public/znak.png`, source is only 192 px).
 
-Dev: `server/.env` with `DATABASE_URL=file:./dev.db`, then `npm run dev` in both folders
+Dev: `server/.env` with `DATABASE_URL=file:./dev.db` and the three `ADMIN_*`, then `npm run dev` in both folders
 (client on 5173 proxies `/api` to 3000). Schema changes: `npx prisma migrate dev --name x`;
 the container runs `prisma migrate deploy` on start, never `db push`.
 
