@@ -5,6 +5,7 @@ import { relative } from '@/lib/format'
 import { useUser } from '@/lib/user'
 import { PasswordForm } from '@/components/PasswordForm'
 import { Secret } from '@/components/Secret'
+import { isStandalone } from '@/components/InstallPrompt'
 
 function AiConnections() {
   const [tokens, setTokens] = useState<Token[]>([])
@@ -116,6 +117,26 @@ function AiConnections() {
   )
 }
 
+function PhoneApp() {
+  if (isStandalone()) return null
+  return (
+    <section className="card p-5">
+      <h2 className="text-xl font-bold">Deník v telefonu</h2>
+      <p className="mt-1 text-sm text-warm">Ikona na ploše, deník se pak otevírá jako aplikace. Nic se neinstaluje z obchodu.</p>
+      <dl className="mt-4 space-y-3 text-sm">
+        <div>
+          <dt className="font-semibold">iPhone (Safari)</dt>
+          <dd className="text-warm">Dole klepněte na Sdílet (čtvereček se šipkou), pak Přidat na plochu.</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Android (Chrome)</dt>
+          <dd className="text-warm">Vpravo nahoře klepněte na ⋮, pak Přidat na plochu nebo Instalovat aplikaci.</dd>
+        </div>
+      </dl>
+    </section>
+  )
+}
+
 export function Ucet() {
   const { me } = useUser()
   const [saved, setSaved] = useState(false)
@@ -126,6 +147,8 @@ export function Ucet() {
         <h1 className="text-3xl font-bold">{me?.name}</h1>
         <p className="text-sm text-warm/70">{me?.email}</p>
       </div>
+
+      <PhoneApp />
 
       <AiConnections />
 

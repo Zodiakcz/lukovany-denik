@@ -1,6 +1,7 @@
 import { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { useUser } from '@/lib/user'
+import { InstallPrompt } from './InstallPrompt'
 
 const tab = ({ isActive }: { isActive: boolean }) =>
   `relative py-3 font-semibold transition-colors ${
@@ -45,6 +46,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </nav>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
+      <InstallPrompt />
     </div>
   )
 }

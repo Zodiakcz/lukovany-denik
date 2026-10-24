@@ -37,7 +37,18 @@ app.use('/mcp', loadUser, mcpRouter)
 // In the image the built client sits next to dist/ in public/.
 const publicDir = path.join(__dirname, '../public')
 if (fs.existsSync(publicDir)) {
-  app.use(express.static(publicDir, { index: false, maxAge: '1y', immutable: true }))
+  app.use(
+    express.static(publicDir, {
+      index: false,
+      maxAge: '1y',
+      immutable: true,
+      // Hashed bundles can be cached for ever; these keep their names, so they must be re-checked
+      // or an installed app never sees an update.
+      setHeaders: (res, file) => {
+        if (!/[\\/]assets[\\/]/.test(file)) res.setHeader('Cache-Control', 'no-cache')
+      },
+    })
+  )
   app.get('/{*splat}', (_req, res) => {
     res.set('Cache-Control', 'no-cache')
     res.sendFile(path.join(publicDir, 'index.html'))

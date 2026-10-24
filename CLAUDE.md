@@ -62,6 +62,11 @@ the server serves the built client from `public/`. Styling follows otevrenelukov
 (green `#1a8a3f`, Playfair Display + Source Sans 3, self-hosted via @fontsource), with the
 obecní znak (`client/public/znak.png`, source is only 192 px).
 
+Installable web app: `manifest.json`, `sw.js` (offline page for navigations only, `/api` is never
+cached), `InstallPrompt` (Android button, iPhone "Sdílet → Přidat na plochu" hint) and a
+"Deník v telefonu" section on Můj účet. Everything outside `assets/` is served `no-cache`, or an
+installed app would never see `sw.js` change.
+
 Dev: `server/.env` with `DATABASE_URL=file:./dev.db` and the three `ADMIN_*`, then `npm run dev` in both folders
 (client on 5173 proxies `/api` to 3000). Schema changes: `npx prisma migrate dev --name x`;
 the container runs `prisma migrate deploy` on start, never `db push`.

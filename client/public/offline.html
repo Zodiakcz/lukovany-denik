@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1a8a3f" />
+    <title>Deník obce Lukovany</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #faf9f7;
+        color: #2c2c2c;
+        font-family: system-ui, sans-serif;
+        text-align: center;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      img { height: 72px; }
+      h1 { font-family: Georgia, serif; font-size: 22px; margin: 16px 0 8px; }
+      p { color: #4a4a4a; margin: 0 0 20px; }
+      button {
+        border: 0;
+        border-radius: 6px;
+        background: #1a8a3f;
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        padding: 10px 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <div>
+      <img src="/znak.png" alt="" />
+      <h1>Jste bez internetu</h1>
+      <p>Deník se načte, jakmile bude telefon zase online.</p>
+      <button onclick="location.reload()">Zkusit znovu</button>
+    </div>
+  </body>
+</html>
