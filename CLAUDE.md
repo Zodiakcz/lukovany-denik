@@ -23,12 +23,29 @@ ask whether the starosta would still use it. Default answer: no.
 - The board moves věci by drag and drop (@dnd-kit/core). Touch needs a 250 ms hold so the
   stacked mobile columns still scroll; the phase buttons on the věc page do the same job.
 
+## Termíny (kdy se sejdeme)
+
+A signed-in person picks evenings in the next 14 days on `/terminy`; the time is always
+17:00–19:00 and nothing else is allowed. That makes a public link `/termin/<slug>` (random slug,
+the only access control) for the WhatsApp group. Anyone with it votes without an account: a name
+plus "můžu" per evening, saved on every tap, and sees everyone's answers at once.
+
+- A vote is edited by the key kept in that browser's localStorage (sha256 in `PollVote.keyHash`)
+  or by the signed-in person of the same name. Names are unique per poll, case-insensitively.
+- Any signed-in person can pick the termín: voting closes and a NOTE lands in the deník.
+- `GET /termin/:slug` is rendered by the server with the poll's own `og:` tags, so the WhatsApp
+  preview shows the poll title. Routes in `src/routes/polls.ts`, logic in `src/service.ts`.
+
 ## Auth
 
 E-mail + password (scrypt), any e-mail provider. People live in `User`; entries and items refer
 to them **by name** so the log reads the same after someone leaves. One `Session` per device
 (cookie holds a random token, the DB its sha256), valid a year.
 
+- Registration: Lidé shows a link `/registrace?kod=…` (code in `Setting.inviteCode`, "Nový odkaz"
+  replaces it) for the council's WhatsApp group. A person already on the list (added singly, or
+  in bulk by pasting "Jméno, e-mail" lines) who has never signed in enters their e-mail, picks a
+  password and is in. The code is what stops someone who merely knows a public e-mail address.
 - No self-service reset: a správce generates a temporary password on the Lidé page
   (`tempPassword()`, e.g. `toka-4829-mire`). Until it is changed, `requireUser` answers 403
   `MUST_CHANGE` and the client shows only the set-password screen. A reset also ends all the

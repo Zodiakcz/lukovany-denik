@@ -57,3 +57,31 @@ export interface NewToken {
   mcpUrl: string
   apiUrl: string
 }
+
+export interface PollSummary {
+  slug: string
+  title: string
+  dates: string[]
+  createdBy: string
+  createdAt: string
+  chosenDate: string | null
+  voters: string[]
+}
+
+export interface PollVote {
+  name: string
+  dates: string[]
+  updatedAt: string
+}
+
+export interface Poll {
+  slug: string
+  title: string
+  time: string
+  dates: string[]
+  createdBy: string
+  createdAt: string
+  chosenDate: string | null
+  votes: PollVote[]
+  viewer: string | null
+}

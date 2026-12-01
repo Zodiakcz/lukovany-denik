@@ -79,3 +79,37 @@ model Entry {
   @@index([createdAt])
   @@index([itemId])
 }
+
+// "Kdy se sejdeme": a signed-in person picks a few evenings (always 17:00–19:00) and shares a
+// link; anyone with the link ticks the ones they can make. Voters need no account.
+model Poll {
+  id         Int        @id @default(autoincrement())
+  slug       String     @unique // random, unguessable: the link is the only access control
+  title      String
+  dates      String // "YYYY-MM-DD,YYYY-MM-DD", ascending
+  createdBy  String
+  createdAt  DateTime   @default(now())
+  chosenDate String? // set once someone picks the termín; voting then stops
+  votes      PollVote[]
+}
+
+// One per person per poll. keyHash is the sha256 of a key kept in the voter's browser, so they
+// can change their answer later from the same phone.
+model PollVote {
+  id        Int      @id @default(autoincrement())
+  pollId    Int
+  poll      Poll     @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  name      String
+  keyHash   String
+  dates     String // the evenings this person can make, same format as Poll.dates
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([pollId, name])
+}
+
+// Small app-wide values. "inviteCode": the secret in the registration link for the WhatsApp group.
+model Setting {
+  key   String @id
+  value String
+}

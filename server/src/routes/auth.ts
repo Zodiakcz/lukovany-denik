@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { prisma, HttpError } from '../lib'
 import {
+  claimableUser,
   createSession,
   destroySession,
   hashPassword,
@@ -20,6 +21,24 @@ router.post('/login', async (req, res) => {
     throw new HttpError(401, 'Špatný e-mail nebo heslo')
   }
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } })
+  await createSession(req, res, user.id)
+  res.json({ ok: true })
+})
+
+// Registration through the WhatsApp link: first the e-mail (we greet them by name), then a password.
+router.post('/register/check', async (req, res) => {
+  const user = await claimableUser(req.body?.code, req.body?.email)
+  res.json({ name: user.name })
+})
+
+router.post('/register', async (req, res) => {
+  const user = await claimableUser(req.body?.code, req.body?.email)
+  const { password } = req.body ?? {}
+  validatePassword(password)
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash: await hashPassword(password), mustChangePassword: false, lastLoginAt: new Date() },
+  })
   await createSession(req, res, user.id)
   res.json({ ok: true })
 })

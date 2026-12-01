@@ -171,3 +171,35 @@ export function sameOriginWrites(req: Request, _res: Response, next: NextFunctio
   }
   next()
 }
+
+// ─── Registration link ─────────────────────────────────────────────────
+// The správce posts /registrace?kod=… in the council's WhatsApp group. With it, a person whose
+// e-mail is already on the Lidé list and who has never signed in sets their own password and is in.
+// Without the code, knowing someone's (often public) e-mail is not enough to take their account.
+
+export async function inviteCode(renew = false) {
+  const existing = await prisma.setting.findUnique({ where: { key: 'inviteCode' } })
+  if (existing && !renew) return existing.value
+  const value = crypto.randomBytes(9).toString('base64url')
+  await prisma.setting.upsert({ where: { key: 'inviteCode' }, update: { value }, create: { key: 'inviteCode', value } })
+  return value
+}
+
+// The person the link may activate, or a Czech reason why not.
+export async function claimableUser(code: unknown, email: unknown) {
+  const stored = await prisma.setting.findUnique({ where: { key: 'inviteCode' } })
+  const ok =
+    stored &&
+    typeof code === 'string' &&
+    crypto.timingSafeEqual(Buffer.from(sha256(code)), Buffer.from(sha256(stored.value)))
+  if (!ok) throw new HttpError(403, 'Odkaz pro registraci už neplatí. Požádejte správce o nový.')
+  const addr = String(email ?? '').trim().toLowerCase()
+  const user = addr ? await prisma.user.findUnique({ where: { email: addr } }) : null
+  if (!user || !user.active) {
+    throw new HttpError(404, 'Tenhle e-mail v seznamu zastupitelů není. Zkuste jiný, nebo se ozvěte správci.')
+  }
+  if (user.lastLoginAt || !user.mustChangePassword) {
+    throw new HttpError(409, 'Tenhle účet už je aktivní. Přihlaste se; zapomenuté heslo vám obnoví správce.', 'ACTIVE')
+  }
+  return user
+}

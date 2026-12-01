@@ -56,3 +56,17 @@ export function groupByDay<T extends { createdAt: string }>(rows: T[]) {
   }
   return groups
 }
+
+// Poll dates are plain "YYYY-MM-DD" days, read as local dates.
+export const isoDay = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+export const parseDay = (s: string) => {
+  const [y, m, d] = s.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+export const weekday = (s: string) => parseDay(s).toLocaleDateString('cs-CZ', { weekday: 'long' })
+export const weekdayShort = (s: string) => parseDay(s).toLocaleDateString('cs-CZ', { weekday: 'short' })
+export const dayMonth = (s: string) => `${parseDay(s).getDate()}. ${parseDay(s).getMonth() + 1}.`
+export const longDay = (s: string) => `${weekday(s)} ${dayMonth(s)}`

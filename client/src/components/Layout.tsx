@@ -38,6 +38,9 @@ export function Layout({ children }: { children: ReactNode }) {
           <NavLink to="/prehled" className={tab}>
             Přehled věcí
           </NavLink>
+          <NavLink to="/terminy" className={tab}>
+            Termíny
+          </NavLink>
           {me?.isAdmin && (
             <NavLink to="/lide" className={tab}>
               Lidé

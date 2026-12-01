@@ -1,5 +1,6 @@
 // Everything the deník can do, shared by the web API and the AI (MCP) tools.
 // `actor` is the person acting; `via` says whether they did it in the app or through their AI.
+import crypto from 'crypto'
 import { prisma, HttpError, isPhase, activeNames, type Phase } from './lib'
 
 export type Via = 'WEB' | 'AI'
@@ -151,4 +152,141 @@ export async function deleteEntry(actor: Actor, id: number) {
   if (!entry || entry.kind !== 'NOTE') throw new HttpError(404, 'Nenalezeno')
   if (entry.author !== actor.name) throw new HttpError(403, 'Smazat můžete jen svůj záznam')
   await prisma.entry.delete({ where: { id: entry.id } })
+}
+
+// ─── Kdy se sejdeme (termínové hlasování) ──────────────────────────────
+
+export const POLL_TIME = '17:00–19:00'
+const POLL_DAYS = 14
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+// Today in Lukovany as YYYY-MM-DD, whatever the server's own time zone.
+export const pragueToday = (offsetDays = 0) =>
+  new Date(Date.now() + offsetDays * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Europe/Prague' })
+
+const splitDates = (s: string) => (s ? s.split(',') : [])
+
+export function czechDate(date: string) {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString('cs-CZ', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+
+const votes = (n: number) => `${n} ${n === 1 ? 'hlas' : n >= 2 && n <= 4 ? 'hlasy' : 'hlasů'}`
+
+const sha256 = (t: string) => crypto.createHash('sha256').update(t).digest('hex')
+
+export async function listPolls() {
+  const polls = await prisma.poll.findMany({
+    orderBy: { createdAt: 'desc' },
+    take: 30,
+    include: { votes: { select: { name: true } } },
+  })
+  return polls.map(({ votes, dates, id: _id, ...p }) => ({ ...p, dates: splitDates(dates), voters: votes.map((v) => v.name) }))
+}
+
+export async function createPoll(actor: Actor, data: { title?: unknown; dates?: unknown }) {
+  const title = String(data.title ?? '').trim() || 'Schůzka zastupitelů'
+  if (title.length > 120) throw new HttpError(400, 'Název je příliš dlouhý')
+  if (!Array.isArray(data.dates) || !data.dates.length) throw new HttpError(400, 'Vyberte aspoň jeden den')
+  // A day of slack each way, so a phone a few minutes off around midnight is not refused.
+  const first = pragueToday(0)
+  const last = pragueToday(POLL_DAYS + 1)
+  const dates = [...new Set(data.dates as unknown[])].map(String).sort()
+  if (dates.some((d) => !DATE_RE.test(d) || d < first || d > last)) {
+    throw new HttpError(400, `Dny musí být v příštích ${POLL_DAYS} dnech`)
+  }
+  return prisma.poll.create({
+    data: { slug: crypto.randomBytes(9).toString('base64url'), title, dates: dates.join(','), createdBy: actor.name },
+  })
+}
+
+async function pollBySlug(slug: string) {
+  const poll = await prisma.poll.findUnique({ where: { slug }, include: { votes: { orderBy: { createdAt: 'asc' } } } })
+  if (!poll) throw new HttpError(404, 'Hlasování nenalezeno, možná bylo smazáno')
+  return poll
+}
+
+// What anyone with the link sees. `viewer` is the signed-in person, if any.
+export async function getPoll(slug: string, viewer?: string) {
+  const p = await pollBySlug(slug)
+  return {
+    slug: p.slug,
+    title: p.title,
+    time: POLL_TIME,
+    dates: splitDates(p.dates),
+    createdBy: p.createdBy,
+    createdAt: p.createdAt,
+    chosenDate: p.chosenDate,
+    votes: p.votes.map((v) => ({ name: v.name, dates: splitDates(v.dates), updatedAt: v.updatedAt })),
+    viewer: viewer ?? null,
+  }
+}
+
+// A vote is changed by whoever holds its key (same browser), or by the signed-in person of that name.
+export async function vote(slug: string, data: { name?: unknown; dates?: unknown; key?: unknown }, viewer?: string) {
+  const poll = await pollBySlug(slug)
+  if (poll.chosenDate) throw new HttpError(409, 'Termín už je vybraný, hlasování skončilo')
+  const name = String(data.name ?? '').trim().replace(/\s+/g, ' ')
+  if (!name) throw new HttpError(400, 'Napište své jméno')
+  if (name.length > 60) throw new HttpError(400, 'Jméno je příliš dlouhé')
+  const offered = splitDates(poll.dates)
+  if (!Array.isArray(data.dates) || data.dates.some((d) => !offered.includes(String(d)))) {
+    throw new HttpError(400, 'Neplatné dny')
+  }
+  const dates = offered.filter((d) => (data.dates as unknown[]).map(String).includes(d)).join(',')
+  const key = typeof data.key === 'string' && data.key.length >= 20 ? data.key : null
+
+  const mine = key ? poll.votes.find((v) => v.keyHash === sha256(key)) : undefined
+  const sameName = poll.votes.find((v) => v.name.toLocaleLowerCase('cs') === name.toLocaleLowerCase('cs'))
+  if (sameName && sameName !== mine && viewer !== sameName.name) {
+    throw new HttpError(409, `${sameName.name} už hlasoval(a) z jiného zařízení. Hlasujte z něj, nebo napište jiné jméno.`)
+  }
+  const target = mine ?? sameName
+  if (target && sameName && target !== sameName) {
+    // Renaming onto someone else's row would merge two people.
+    throw new HttpError(409, `Jméno ${sameName.name} už v hlasování je`)
+  }
+
+  const newKey = crypto.randomBytes(24).toString('base64url')
+  if (target) {
+    await prisma.pollVote.update({
+      where: { id: target.id },
+      data: { name, dates, ...(target === mine ? {} : { keyHash: sha256(newKey) }) },
+    })
+  } else {
+    await prisma.pollVote.create({ data: { pollId: poll.id, name, dates, keyHash: sha256(newKey) } })
+  }
+  return { key: target === mine && key ? key : newKey, poll: await getPoll(slug, viewer) }
+}
+
+// Picking the termín ends the voting and writes it into the deník; null reopens it.
+export async function choosePollDate(actor: Actor, slug: string, date: unknown) {
+  const poll = await pollBySlug(slug)
+  if (date !== null && !(typeof date === 'string' && splitDates(poll.dates).includes(date))) {
+    throw new HttpError(400, 'Ten den v hlasování není')
+  }
+  const chosen = date as string | null
+  await prisma.$transaction([
+    prisma.poll.update({ where: { id: poll.id }, data: { chosenDate: chosen } }),
+    ...(chosen
+      ? [
+          prisma.entry.create({
+            data: {
+              author: actor.name,
+              via: actor.via,
+              text: `${poll.title}: termín je ${czechDate(chosen)} v 17:00, vybraný podle hlasování (${votes(poll.votes.length)}).`,
+            },
+          }),
+        ]
+      : []),
+  ])
+  return getPoll(slug, actor.name)
+}
+
+export async function deletePoll(slug: string) {
+  await prisma.poll.delete({ where: { slug } }).catch(() => null)
 }

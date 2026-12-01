@@ -1,4 +1,4 @@
-import type { Entry, Item, ItemDetail, Me, NewToken, Person, Phase, Token } from './types'
+import type { Entry, Item, ItemDetail, Me, NewToken, Person, Phase, Poll, PollSummary, Token } from './types'
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
@@ -21,6 +21,10 @@ const json = (method: string, body: unknown): RequestInit => ({ method, body: JS
 export const api = {
   me: () => request<Me>('/auth/me'),
   login: (email: string, password: string) => request<Ok>('/auth/login', json('POST', { email, password })),
+  registerCheck: (code: string, email: string) =>
+    request<{ name: string }>('/auth/register/check', json('POST', { code, email })),
+  register: (code: string, email: string, password: string) =>
+    request<Ok>('/auth/register', json('POST', { code, email, password })),
   logout: () => request<Ok>('/auth/logout', { method: 'POST' }),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<Ok>('/auth/password', json('POST', { currentPassword, newPassword })),
@@ -29,6 +33,10 @@ export const api = {
   people: () => request<Person[]>('/users'),
   addPerson: (data: { name: string; email: string; isAdmin: boolean }) =>
     request<{ id: number; password: string }>('/users', json('POST', data)),
+  inviteCode: () => request<{ code: string }>('/users/invite'),
+  renewInviteCode: () => request<{ code: string }>('/users/invite', { method: 'POST' }),
+  addPeople: (text: string) =>
+    request<{ added: string[]; skipped: { line: string; reason: string }[] }>('/users/bulk', json('POST', { text })),
   resetPassword: (id: number) => request<{ password: string }>(`/users/${id}/reset`, { method: 'POST' }),
   updatePerson: (id: number, data: { active?: boolean; isAdmin?: boolean }) =>
     request<Ok>(`/users/${id}`, json('PATCH', data)),
@@ -50,4 +58,12 @@ export const api = {
   addEntry: (text: string, itemId?: number | null) => request<Entry>('/entries', json('POST', { text, itemId })),
   assignEntry: (id: number, itemId: number | null) => request<Entry>(`/entries/${id}`, json('PATCH', { itemId })),
   deleteEntry: (id: number) => request<Ok>(`/entries/${id}`, { method: 'DELETE' }),
+
+  polls: () => request<PollSummary[]>('/terminy'),
+  createPoll: (title: string, dates: string[]) => request<{ slug: string }>('/terminy', json('POST', { title, dates })),
+  poll: (slug: string) => request<Poll>(`/terminy/${slug}`),
+  vote: (slug: string, data: { name: string; dates: string[]; key?: string }) =>
+    request<{ key: string; poll: Poll }>(`/terminy/${slug}/hlas`, json('POST', data)),
+  choosePollDate: (slug: string, date: string | null) => request<Poll>(`/terminy/${slug}/termin`, json('POST', { date })),
+  deletePoll: (slug: string) => request<Ok>(`/terminy/${slug}`, { method: 'DELETE' }),
 }

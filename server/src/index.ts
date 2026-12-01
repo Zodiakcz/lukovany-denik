@@ -6,12 +6,14 @@ import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import rateLimit from 'express-rate-limit'
 import { prisma, HttpError } from './lib'
+import { czechDate, POLL_TIME } from './service'
 import { hashPassword, loadUser, sameOriginWrites } from './auth'
 import authRoutes from './routes/auth'
 import userRoutes from './routes/users'
 import itemRoutes from './routes/items'
 import entryRoutes from './routes/entries'
 import tokenRoutes from './routes/tokens'
+import pollRoutes from './routes/polls'
 import { mcpRouter } from './mcp'
 
 const app = express()
@@ -25,11 +27,13 @@ app.use(cookieParser())
 app.use('/api', sameOriginWrites, loadUser)
 
 app.use('/api/auth/login', rateLimit({ windowMs: 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false }))
+app.use('/api/auth/register', rateLimit({ windowMs: 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false }))
 app.use('/api/auth', authRoutes)
 app.use('/api/users', userRoutes)
 app.use('/api/items', itemRoutes)
 app.use('/api/entries', entryRoutes)
 app.use('/api/tokens', tokenRoutes)
+app.use('/api/terminy', pollRoutes)
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', version: process.env.APP_VERSION || 'dev' }))
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Nenalezeno' }))
 app.use('/mcp', loadUser, mcpRouter)
@@ -49,6 +53,29 @@ if (fs.existsSync(publicDir)) {
       },
     })
   )
+  const indexHtml = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8')
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+
+  // The voting link gets shared in WhatsApp, whose preview reads only the HTML: give it the
+  // poll's own title instead of the app's.
+  app.get('/termin/:slug', async (req, res) => {
+    res.set('Cache-Control', 'no-cache')
+    const poll = await prisma.poll.findUnique({ where: { slug: req.params.slug } })
+    if (!poll) return res.send(indexHtml)
+    const title = `Kdy se sejdeme? ${poll.title}`
+    const desc = poll.chosenDate
+      ? `Termín je vybraný: ${czechDate(poll.chosenDate)} v 17:00.`
+      : `Klikněte, které večery (${POLL_TIME}) můžete. Navrhuje ${poll.createdBy}.`
+    const meta = [
+      `<title>${esc(title)}</title>`,
+      `<meta property="og:title" content="${esc(title)}" />`,
+      `<meta property="og:description" content="${esc(desc)}" />`,
+      `<meta property="og:image" content="${req.protocol}://${req.get('host')}/icon-512.png" />`,
+      `<meta property="og:type" content="website" />`,
+    ].join('\n    ')
+    res.send(indexHtml.replace(/<title>.*<\/title>/, meta))
+  })
+
   app.get('/{*splat}', (_req, res) => {
     res.set('Cache-Control', 'no-cache')
     res.sendFile(path.join(publicDir, 'index.html'))
