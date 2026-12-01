@@ -6,7 +6,7 @@ import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import rateLimit from 'express-rate-limit'
 import { prisma, HttpError } from './lib'
-import { czechDate, POLL_TIME } from './service'
+import { slotText } from './service'
 import { hashPassword, loadUser, sameOriginWrites } from './auth'
 import authRoutes from './routes/auth'
 import userRoutes from './routes/users'
@@ -64,8 +64,8 @@ if (fs.existsSync(publicDir)) {
     if (!poll) return res.send(indexHtml)
     const title = `Kdy se sejdeme? ${poll.title}`
     const desc = poll.chosenDate
-      ? `Termín je vybraný: ${czechDate(poll.chosenDate)} v 17:00.`
-      : `Klikněte, které večery (${POLL_TIME}) můžete. Navrhuje ${poll.createdBy}.`
+      ? `Termín je vybraný: ${slotText(poll.chosenDate)}.`
+      : `Klikněte, kdy můžete. Navrhuje ${poll.createdBy}.`
     const meta = [
       `<title>${esc(title)}</title>`,
       `<meta property="og:title" content="${esc(title)}" />`,

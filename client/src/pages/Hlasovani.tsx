@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '@/lib/api'
 import type { Poll } from '@/lib/types'
 import { useUser } from '@/lib/user'
-import { dayMonth, isoDay, longDay, weekday } from '@/lib/format'
+import { dayMonth, isoDay, slotDay, slotLong, slotRange, weekday } from '@/lib/format'
 
 // The voter's name and edit key live in this browser, so they can come back and change the answer.
 interface Stored {
@@ -31,7 +31,7 @@ const same = (a: string, b: string) => a.toLocaleLowerCase('cs') === b.toLocaleL
 function Share({ poll, highlight }: { poll: Poll; highlight: boolean }) {
   const [copied, setCopied] = useState(false)
   const url = `${location.origin}/termin/${poll.slug}`
-  const text = `${poll.title}: kdy se sejdeme? Klikněte, které večery (${poll.time}) můžete:\n${url}`
+  const text = `${poll.title}: kdy se sejdeme? Klikněte, kdy můžete:\n${url}`
 
   const copy = async () => {
     try {
@@ -117,6 +117,7 @@ export function Hlasovani() {
   const today = isoDay(new Date())
   const max = Math.max(0, ...poll.dates.map((d) => poll.votes.filter((v) => v.dates.includes(d)).length))
   const askName = !myVote || editingName
+  const days = [...new Set(poll.dates.map(slotDay))]
 
   const save = async (dates: string[]) => {
     const n = name.trim()
@@ -144,7 +145,7 @@ export function Hlasovani() {
   const toggle = (d: string) => save(myDates.includes(d) ? myDates.filter((x) => x !== d) : [...myDates, d])
 
   const choose = async (d: string | null) => {
-    if (d && !confirm(`Vybrat ${longDay(d)} v 17:00? Hlasování se uzavře a termín se zapíše do deníku.`)) return
+    if (d && !confirm(`Vybrat ${slotLong(d)}? Hlasování se uzavře a termín se zapíše do deníku.`)) return
     setPoll(await api.choosePollDate(slug, d))
   }
 
@@ -152,14 +153,15 @@ export function Hlasovani() {
     <Shell>
       <h1 className="text-3xl font-bold">{poll.title}</h1>
       <p className="mt-1 text-warm">
-        Kdy se sejdeme? Vždy <strong>{poll.time}</strong>. Navrhuje {poll.createdBy}.
+        Kdy se sejdeme? Navrhuje {poll.createdBy}.
       </p>
 
       {closed && (
         <div className="mt-5 rounded-md bg-green p-5 text-white shadow-soft">
           <div className="text-sm font-semibold uppercase tracking-wider text-white/80">Termín je vybraný</div>
           <div className="mt-1 font-serif text-2xl font-bold">
-            {longDay(poll.chosenDate!)}, {poll.time}
+            <span className="capitalize">{weekday(slotDay(poll.chosenDate!))}</span> {dayMonth(slotDay(poll.chosenDate!))},{' '}
+            {slotRange(poll.chosenDate!)}
           </div>
           {signedIn && (
             <button className="mt-3 text-sm text-white/80 underline hover:text-white" onClick={() => choose(null)}>
@@ -190,7 +192,7 @@ export function Hlasovani() {
                 autoComplete="name"
               />
               <span className="mt-1 block text-sm text-warm/70">
-                {myVote && editingName ? 'Uloží se při dalším kliknutí na den.' : 'Pak klikněte na večery, kdy můžete.'}
+                {myVote && editingName ? 'Uloží se při dalším kliknutí na čas.' : 'Pak klikněte na časy, kdy můžete.'}
               </span>
             </label>
           ) : (
@@ -207,88 +209,94 @@ export function Hlasovani() {
         </div>
       )}
 
-      <div className="mt-4 space-y-2">
-        {poll.dates.map((d) => {
-          const yes = poll.votes.filter((v) => v.dates.includes(d))
-          const no = poll.votes.filter((v) => !v.dates.includes(d))
-          const mine = myDates.includes(d)
-          const best = yes.length > 0 && yes.length === max
-          const chosen = poll.chosenDate === d
-          const past = d < today
-          return (
-            <div
-              key={d}
-              className={`card flex items-center gap-3 p-3 sm:p-4 ${chosen ? 'ring-2 ring-green' : ''} ${
-                closed && !chosen ? 'opacity-60' : ''
-              }`}
-            >
-              <div className="w-20 shrink-0 sm:w-28">
-                <div className="font-semibold capitalize">{weekday(d)}</div>
-                <div className="text-sm text-warm">{dayMonth(d)}</div>
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-2">
-                  {yes.length ? (
-                    <>
-                      <span className={`text-lg font-bold ${best ? 'text-green' : 'text-charcoal'}`}>{yes.length}</span>
-                      <span className="text-sm text-warm">{yes.length >= 2 && yes.length <= 4 ? 'můžou' : 'může'}</span>
-                    </>
-                  ) : (
-                    <span className="text-sm text-warm/60">zatím nikdo</span>
-                  )}
-                  {best && poll.votes.length > 1 && !closed && (
-                    <span className="rounded-full bg-green-light px-2 py-0.5 text-xs font-semibold text-green-dark">
-                      nejvíc lidí
-                    </span>
-                  )}
-                </div>
-                {yes.length > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {yes.map((v) => (
-                      <span key={v.name} className="rounded-full bg-green-light px-2 py-0.5 text-xs text-green-dark">
-                        {v.name}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {no.length > 0 && <div className="mt-1 text-xs text-warm/60">Nemůže: {no.map((v) => v.name).join(', ')}</div>}
-                {signedIn && !closed && poll.votes.length > 0 && (
-                  <button className="mt-1 text-xs font-semibold text-green hover:underline" onClick={() => choose(d)}>
-                    Vybrat tento termín
-                  </button>
-                )}
-              </div>
-
-              {!closed && (
-                <button
-                  disabled={saving || past}
-                  onClick={() => toggle(d)}
-                  aria-pressed={mine}
-                  aria-label={`Můžu ${longDay(d)}`}
-                  className={`flex h-14 w-20 shrink-0 flex-col items-center justify-center rounded-md text-sm font-semibold transition-colors sm:w-24 ${
-                    mine
-                      ? 'bg-green text-white shadow-sm'
-                      : 'bg-white text-warm ring-1 ring-black/15 hover:ring-green'
-                  }`}
-                >
-                  <span className="text-xl leading-none">{mine ? '✓' : '+'}</span>
-                  <span className="mt-0.5">{mine ? 'Můžu' : 'Můžu?'}</span>
-                </button>
-              )}
+      <div className="mt-4 space-y-3">
+        {days.map((day) => (
+          <div key={day} className={`card p-3 sm:p-4 ${closed && slotDay(poll.chosenDate!) !== day ? 'opacity-60' : ''}`}>
+            <div className="font-semibold">
+              <span className="capitalize">{weekday(day)}</span> <span className="font-normal text-warm">{dayMonth(day)}</span>
             </div>
-          )
-        })}
+            <div className="mt-1 divide-y divide-black/5">
+              {poll.dates
+                .filter((d) => slotDay(d) === day)
+                .map((d) => {
+                  const yes = poll.votes.filter((v) => v.dates.includes(d))
+                  const no = poll.votes.filter((v) => !v.dates.includes(d))
+                  const mine = myDates.includes(d)
+                  const best = yes.length > 0 && yes.length === max
+                  const chosen = poll.chosenDate === d
+                  const past = day < today
+                  return (
+                    <div
+                      key={d}
+                      className={`flex items-center gap-3 py-2.5 ${chosen ? '-mx-2 rounded-md px-2 ring-2 ring-green' : ''}`}
+                    >
+                      <div className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums sm:w-28">{slotRange(d)}</div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline gap-2">
+                          {yes.length ? (
+                            <>
+                              <span className={`text-lg font-bold ${best ? 'text-green' : 'text-charcoal'}`}>{yes.length}</span>
+                              <span className="text-sm text-warm">{yes.length >= 2 && yes.length <= 4 ? 'můžou' : 'může'}</span>
+                            </>
+                          ) : (
+                            <span className="text-sm text-warm/60">zatím nikdo</span>
+                          )}
+                          {best && poll.votes.length > 1 && !closed && (
+                            <span className="rounded-full bg-green-light px-2 py-0.5 text-xs font-semibold text-green-dark">
+                              nejvíc lidí
+                            </span>
+                          )}
+                        </div>
+                        {yes.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {yes.map((v) => (
+                              <span key={v.name} className="rounded-full bg-green-light px-2 py-0.5 text-xs text-green-dark">
+                                {v.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {no.length > 0 && (
+                          <div className="mt-1 text-xs text-warm/60">Nemůže: {no.map((v) => v.name).join(', ')}</div>
+                        )}
+                        {signedIn && !closed && poll.votes.length > 0 && (
+                          <button className="mt-1 text-xs font-semibold text-green hover:underline" onClick={() => choose(d)}>
+                            Vybrat tento termín
+                          </button>
+                        )}
+                      </div>
+
+                      {!closed && (
+                        <button
+                          disabled={saving || past}
+                          onClick={() => toggle(d)}
+                          aria-pressed={mine}
+                          aria-label={`Můžu ${slotLong(d)}`}
+                          className={`flex h-14 w-20 shrink-0 flex-col items-center justify-center rounded-md text-sm font-semibold transition-colors sm:w-24 ${
+                            mine ? 'bg-green text-white shadow-sm' : 'bg-white text-warm ring-1 ring-black/15 hover:ring-green'
+                          }`}
+                        >
+                          <span className="text-xl leading-none">{mine ? '✓' : '+'}</span>
+                          <span className="mt-0.5">{mine ? 'Můžu' : 'Můžu?'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+            </div>
+          </div>
+        ))}
       </div>
 
       {!closed && (
         <div className="mt-4 text-center">
           {myVote && myDates.length === 0 ? (
-            <p className="text-sm text-warm">Uloženo: nemůžete ani jeden z těchto večerů.</p>
+            <p className="text-sm text-warm">Uloženo: nemůžete ani jeden z těchto časů.</p>
           ) : (
             !myVote && (
               <button className="text-sm text-warm underline hover:text-charcoal" onClick={() => save([])}>
-                Nemůžu ani jeden z těchto večerů
+                Nemůžu ani jeden z těchto časů
               </button>
             )
           )}

@@ -157,8 +157,11 @@ export async function deleteEntry(actor: Actor, id: number) {
 // ─── Kdy se sejdeme (termínové hlasování) ──────────────────────────────
 
 export const POLL_TIME = '17:00–19:00'
+// Within that window people vote on hour-long slots: "YYYY-MM-DDT17" is 17:00–18:00.
+// Polls made before slots existed hold plain days, which stand for the whole 17:00–19:00.
+export const POLL_HOURS = [17, 18]
 const POLL_DAYS = 14
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const SLOT_RE = new RegExp(`^\\d{4}-\\d{2}-\\d{2}T(${POLL_HOURS.join('|')})$`)
 
 // Today in Lukovany as YYYY-MM-DD, whatever the server's own time zone.
 export const pragueToday = (offsetDays = 0) =>
@@ -166,8 +169,13 @@ export const pragueToday = (offsetDays = 0) =>
 
 const splitDates = (s: string) => (s ? s.split(',') : [])
 
+// "středa 3. 12. v 18:00" for a slot; an old whole-evening day starts at 17:00.
+export function slotText(slot: string) {
+  return `${czechDate(slot)} v ${slot.length > 10 ? slot.slice(11) : '17'}:00`
+}
+
 export function czechDate(date: string) {
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString('cs-CZ', {
+  return new Date(`${date.slice(0, 10)}T12:00:00Z`).toLocaleDateString('cs-CZ', {
     weekday: 'long',
     day: 'numeric',
     month: 'numeric',
@@ -191,12 +199,12 @@ export async function listPolls() {
 export async function createPoll(actor: Actor, data: { title?: unknown; dates?: unknown }) {
   const title = String(data.title ?? '').trim() || 'Schůzka zastupitelů'
   if (title.length > 120) throw new HttpError(400, 'Název je příliš dlouhý')
-  if (!Array.isArray(data.dates) || !data.dates.length) throw new HttpError(400, 'Vyberte aspoň jeden den')
+  if (!Array.isArray(data.dates) || !data.dates.length) throw new HttpError(400, 'Vyberte aspoň jeden čas')
   // A day of slack each way, so a phone a few minutes off around midnight is not refused.
   const first = pragueToday(0)
   const last = pragueToday(POLL_DAYS + 1)
   const dates = [...new Set(data.dates as unknown[])].map(String).sort()
-  if (dates.some((d) => !DATE_RE.test(d) || d < first || d > last)) {
+  if (dates.some((d) => !SLOT_RE.test(d) || d.slice(0, 10) < first || d.slice(0, 10) > last)) {
     throw new HttpError(400, `Dny musí být v příštích ${POLL_DAYS} dnech`)
   }
   return prisma.poll.create({
@@ -235,7 +243,7 @@ export async function vote(slug: string, data: { name?: unknown; dates?: unknown
   if (name.length > 60) throw new HttpError(400, 'Jméno je příliš dlouhé')
   const offered = splitDates(poll.dates)
   if (!Array.isArray(data.dates) || data.dates.some((d) => !offered.includes(String(d)))) {
-    throw new HttpError(400, 'Neplatné dny')
+    throw new HttpError(400, 'Neplatné časy')
   }
   const dates = offered.filter((d) => (data.dates as unknown[]).map(String).includes(d)).join(',')
   const key = typeof data.key === 'string' && data.key.length >= 20 ? data.key : null
@@ -267,7 +275,7 @@ export async function vote(slug: string, data: { name?: unknown; dates?: unknown
 export async function choosePollDate(actor: Actor, slug: string, date: unknown) {
   const poll = await pollBySlug(slug)
   if (date !== null && !(typeof date === 'string' && splitDates(poll.dates).includes(date))) {
-    throw new HttpError(400, 'Ten den v hlasování není')
+    throw new HttpError(400, 'Ten čas v hlasování není')
   }
   const chosen = date as string | null
   await prisma.$transaction([
@@ -278,7 +286,7 @@ export async function choosePollDate(actor: Actor, slug: string, date: unknown) 
             data: {
               author: actor.name,
               via: actor.via,
-              text: `${poll.title}: termín je ${czechDate(chosen)} v 17:00, vybraný podle hlasování (${votes(poll.votes.length)}).`,
+              text: `${poll.title}: termín je ${slotText(chosen)}, vybraný podle hlasování (${votes(poll.votes.length)}).`,
             },
           }),
         ]

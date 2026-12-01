@@ -70,3 +70,12 @@ export const weekday = (s: string) => parseDay(s).toLocaleDateString('cs-CZ', { 
 export const weekdayShort = (s: string) => parseDay(s).toLocaleDateString('cs-CZ', { weekday: 'short' })
 export const dayMonth = (s: string) => `${parseDay(s).getDate()}. ${parseDay(s).getMonth() + 1}.`
 export const longDay = (s: string) => `${weekday(s)} ${dayMonth(s)}`
+
+// Poll options are hour slots "YYYY-MM-DDT17" (17:00–18:00). Old polls hold plain days: 17:00–19:00.
+export const POLL_HOURS = [17, 18]
+export const slotKey = (day: string, hour: number) => `${day}T${hour}`
+export const slotDay = (s: string) => s.slice(0, 10)
+export const slotHour = (s: string) => (s.length > 10 ? Number(s.slice(11)) : 17)
+export const slotRange = (s: string) =>
+  s.length > 10 ? `${slotHour(s)}:00–${slotHour(s) + 1}:00` : '17:00–19:00'
+export const slotLong = (s: string) => `${longDay(slotDay(s))} v ${slotHour(s)}:00`

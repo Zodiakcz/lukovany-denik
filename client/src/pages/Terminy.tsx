@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '@/lib/api'
 import type { PollSummary } from '@/lib/types'
-import { dayMonth, isoDay, longDay, relative, weekdayShort } from '@/lib/format'
+import { dayMonth, isoDay, longDay, POLL_HOURS, relative, slotDay, slotKey, slotLong, weekdayShort } from '@/lib/format'
 
 const DAYS_AHEAD = 14
 const WEEKDAYS = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne']
@@ -28,20 +28,30 @@ function NewPoll() {
   const navigate = useNavigate()
   const days = useMemo(calendar, [])
   const [title, setTitle] = useState('Schůzka zastupitelů')
-  const [picked, setPicked] = useState<string[]>([])
+  // Chosen day → its hour slots. A new day gets every slot; untick the ones that don't suit.
+  const [picked, setPicked] = useState<Record<string, number[]>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const pickedDays = Object.keys(picked).sort()
 
   const toggle = (iso: string) =>
-    setPicked((p) => (p.includes(iso) ? p.filter((d) => d !== iso) : [...p, iso].sort()))
+    setPicked(({ [iso]: had, ...rest }) => (had ? rest : { ...rest, [iso]: POLL_HOURS }))
+
+  const toggleHour = (iso: string, h: number) =>
+    setPicked(({ [iso]: hours, ...rest }) => {
+      const next = hours.includes(h) ? hours.filter((x) => x !== h) : [...hours, h].sort()
+      return next.length ? { ...rest, [iso]: next } : rest
+    })
 
   const weekdays = days.filter((d) => d.enabled && d.date.getDay() >= 1 && d.date.getDay() <= 5).map((d) => d.iso)
+  const allWeekdays = weekdays.length > 0 && weekdays.every((d) => picked[d]) && pickedDays.length === weekdays.length
 
   const create = async () => {
     setBusy(true)
     setError('')
     try {
-      const poll = await api.createPoll(title, picked)
+      const slots = pickedDays.flatMap((d) => picked[d].map((h) => slotKey(d, h)))
+      const poll = await api.createPoll(title, slots)
       navigate(`/termin/${poll.slug}?nove=1`)
     } catch (e) {
       setError((e as Error).message)
@@ -53,7 +63,8 @@ function NewPoll() {
     <section className="card p-5">
       <h2 className="text-xl font-bold">Nové hlasování</h2>
       <p className="mt-1 text-sm text-warm">
-        Vyberte večery, které připadají v úvahu. Vždy <strong>17:00–19:00</strong>. Pak pošlete odkaz do WhatsAppu.
+        Vyberte dny a u každého hodiny mezi <strong>17:00 a 19:00</strong>, které připadají v úvahu. Pak pošlete odkaz
+        do WhatsAppu.
       </p>
 
       <label className="mt-4 block">
@@ -65,9 +76,9 @@ function NewPoll() {
         <span className="text-sm font-semibold text-warm">Dny na příští dva týdny</span>
         <button
           className="text-sm font-semibold text-green hover:underline"
-          onClick={() => setPicked(picked.length === weekdays.length ? [] : weekdays)}
+          onClick={() => setPicked(allWeekdays ? {} : Object.fromEntries(weekdays.map((d) => [d, POLL_HOURS])))}
         >
-          {picked.length === weekdays.length ? 'Zrušit výběr' : 'Všechny všední dny'}
+          {allWeekdays ? 'Zrušit výběr' : 'Všechny všední dny'}
         </button>
       </div>
       <div className="mt-2 grid grid-cols-7 gap-1.5">
@@ -77,7 +88,7 @@ function NewPoll() {
           </div>
         ))}
         {days.map((d) => {
-          const on = picked.includes(d.iso)
+          const on = !!picked[d.iso]
           const weekend = d.date.getDay() === 0 || d.date.getDay() === 6
           return (
             <button
@@ -103,14 +114,38 @@ function NewPoll() {
         })}
       </div>
 
-      {picked.length > 0 && (
-        <p className="mt-3 text-sm text-warm">
-          Vybráno {picked.length}: {picked.map((d) => `${weekdayShort(d)} ${dayMonth(d)}`).join(', ')}
-        </p>
+      {pickedDays.length > 0 && (
+        <div className="mt-4">
+          <span className="text-sm font-semibold text-warm">Časy</span>
+          <ul className="mt-1 divide-y divide-black/5">
+            {pickedDays.map((d) => (
+              <li key={d} className="flex items-center gap-2 py-2">
+                <span className="w-20 shrink-0 text-sm">
+                  <span className="capitalize">{weekdayShort(d)}</span> {dayMonth(d)}
+                </span>
+                {POLL_HOURS.map((h) => {
+                  const on = picked[d].includes(h)
+                  return (
+                    <button
+                      key={h}
+                      onClick={() => toggleHour(d, h)}
+                      aria-pressed={on}
+                      className={`rounded-full px-3 py-1.5 text-sm font-semibold transition-colors ${
+                        on ? 'bg-green text-white' : 'bg-white text-warm/60 ring-1 ring-black/10 hover:ring-green'
+                      }`}
+                    >
+                      {h}:00–{h + 1}:00
+                    </button>
+                  )
+                })}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {error && <p className="mt-3 text-sm text-red">{error}</p>}
 
-      <button className="btn-primary mt-4 w-full sm:w-auto" disabled={!picked.length || busy} onClick={create}>
+      <button className="btn-primary mt-4 w-full sm:w-auto" disabled={!pickedDays.length || busy} onClick={create}>
         Vytvořit odkaz pro hlasování
       </button>
     </section>
@@ -118,7 +153,10 @@ function NewPoll() {
 }
 
 function PollRow({ poll, onChange }: { poll: PollSummary; onChange: () => void }) {
-  const past = poll.dates[poll.dates.length - 1] < isoDay(new Date())
+  const first = slotDay(poll.dates[0])
+  const last = slotDay(poll.dates[poll.dates.length - 1])
+  const days = new Set(poll.dates.map(slotDay)).size
+  const past = last < isoDay(new Date())
   const remove = async () => {
     if (!confirm(`Smazat hlasování „${poll.title}“ i s hlasy?`)) return
     await api.deletePoll(poll.slug)
@@ -130,13 +168,13 @@ function PollRow({ poll, onChange }: { poll: PollSummary; onChange: () => void }
         <div className="font-semibold group-hover:text-green">{poll.title}</div>
         <div className="mt-0.5 text-sm text-warm">
           {poll.chosenDate ? (
-            <span className="font-semibold text-green-dark">Termín: {longDay(poll.chosenDate)} v 17:00</span>
+            <span className="font-semibold text-green-dark">Termín: {slotLong(poll.chosenDate)}</span>
           ) : past ? (
             <span className="text-warm/60">Nabízené dny už uplynuly</span>
           ) : (
             <>
-              {poll.dates.length} {poll.dates.length === 1 ? 'večer' : poll.dates.length < 5 ? 'večery' : 'večerů'},{' '}
-              {dayMonth(poll.dates[0])}–{dayMonth(poll.dates[poll.dates.length - 1])}
+              {days} {days === 1 ? 'večer' : days < 5 ? 'večery' : 'večerů'}, {dayMonth(first)}
+              {first !== last && `–${dayMonth(last)}`}
             </>
           )}
         </div>

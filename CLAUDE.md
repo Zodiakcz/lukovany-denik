@@ -25,10 +25,13 @@ ask whether the starosta would still use it. Default answer: no.
 
 ## Termíny (kdy se sejdeme)
 
-A signed-in person picks evenings in the next 14 days on `/terminy`; the time is always
-17:00–19:00 and nothing else is allowed. That makes a public link `/termin/<slug>` (random slug,
-the only access control) for the WhatsApp group. Anyone with it votes without an account: a name
-plus "můžu" per evening, saved on every tap, and sees everyone's answers at once.
+A signed-in person picks days in the next 14 days on `/terminy` and, per day, hour slots inside
+17:00–19:00 (nothing outside that window is allowed; `POLL_HOURS` in `service.ts` and
+`lib/format.ts`). A slot is stored as `YYYY-MM-DDT17` (17:00–18:00) in `Poll.dates`; polls made
+before slots hold plain days, meaning the whole 17:00–19:00. That makes a public link
+`/termin/<slug>` (random slug, the only access control) for the WhatsApp group. Anyone with it
+votes without an account: a name plus "můžu" per slot, saved on every tap, and sees everyone's
+answers at once.
 
 - A vote is edited by the key kept in that browser's localStorage (sha256 in `PollVote.keyHash`)
   or by the signed-in person of the same name. Names are unique per poll, case-insensitively.
