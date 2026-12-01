@@ -160,7 +160,8 @@ export const POLL_TIME = '17:00–19:00'
 // Within that window people vote on hour-long slots: "YYYY-MM-DDT17" is 17:00–18:00.
 // Polls made before slots existed hold plain days, which stand for the whole 17:00–19:00.
 export const POLL_HOURS = [17, 18]
-const POLL_DAYS = 14
+// Polls look ahead as far as the council likes; a year is only a guard against typos.
+const POLL_MAX_DAYS = 366
 const SLOT_RE = new RegExp(`^\\d{4}-\\d{2}-\\d{2}T(${POLL_HOURS.join('|')})$`)
 
 // Today in Lukovany as YYYY-MM-DD, whatever the server's own time zone.
@@ -202,10 +203,10 @@ export async function createPoll(actor: Actor, data: { title?: unknown; dates?: 
   if (!Array.isArray(data.dates) || !data.dates.length) throw new HttpError(400, 'Vyberte aspoň jeden čas')
   // A day of slack each way, so a phone a few minutes off around midnight is not refused.
   const first = pragueToday(0)
-  const last = pragueToday(POLL_DAYS + 1)
+  const last = pragueToday(POLL_MAX_DAYS)
   const dates = [...new Set(data.dates as unknown[])].map(String).sort()
   if (dates.some((d) => !SLOT_RE.test(d) || d.slice(0, 10) < first || d.slice(0, 10) > last)) {
-    throw new HttpError(400, `Dny musí být v příštích ${POLL_DAYS} dnech`)
+    throw new HttpError(400, 'Dny musí být od dneška nejdéle za rok')
   }
   return prisma.poll.create({
     data: { slug: crypto.randomBytes(9).toString('base64url'), title, dates: dates.join(','), createdBy: actor.name },

@@ -4,29 +4,38 @@ import { api } from '@/lib/api'
 import type { PollSummary } from '@/lib/types'
 import { dayMonth, isoDay, longDay, POLL_HOURS, relative, slotDay, slotKey, slotLong, weekdayShort } from '@/lib/format'
 
-const DAYS_AHEAD = 14
+const WEEKS = 4
+const MAX_PAGES = 13 // about a year ahead, the server's limit
 const WEEKDAYS = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne']
 
-// Whole weeks (Monday first) covering tomorrow … today + 14.
-function calendar() {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const first = new Date(today)
+// Four whole weeks (Monday first); page 0 starts with the week of tomorrow.
+function calendar(page: number) {
+  const first = new Date()
+  first.setHours(0, 0, 0, 0)
   first.setDate(first.getDate() + 1)
-  const last = new Date(today)
-  last.setDate(last.getDate() + DAYS_AHEAD)
   const start = new Date(first)
-  start.setDate(start.getDate() - ((start.getDay() + 6) % 7))
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7) + page * WEEKS * 7)
   const days: { iso: string; date: Date; enabled: boolean }[] = []
-  for (const d = new Date(start); d <= last || d.getDay() !== 1; d.setDate(d.getDate() + 1)) {
-    days.push({ iso: isoDay(d), date: new Date(d), enabled: d >= first && d <= last })
+  for (let i = 0; i < WEEKS * 7; i++) {
+    const d = new Date(start)
+    d.setDate(start.getDate() + i)
+    days.push({ iso: isoDay(d), date: d, enabled: d >= first })
   }
   return days
 }
 
+// "prosinec" or "prosinec–leden" for the weeks on show.
+function monthLabel(days: { date: Date }[]) {
+  const m = (d: Date) => d.toLocaleDateString('cs-CZ', { month: 'long' })
+  const a = m(days[0].date)
+  const b = m(days[days.length - 1].date)
+  return a === b ? a : `${a}–${b}`
+}
+
 function NewPoll() {
   const navigate = useNavigate()
-  const days = useMemo(calendar, [])
+  const [page, setPage] = useState(0)
+  const days = useMemo(() => calendar(page), [page])
   const [title, setTitle] = useState('Schůzka zastupitelů')
   // Chosen day → its hour slots. A new day gets every slot; untick the ones that don't suit.
   const [picked, setPicked] = useState<Record<string, number[]>>({})
@@ -44,7 +53,16 @@ function NewPoll() {
     })
 
   const weekdays = days.filter((d) => d.enabled && d.date.getDay() >= 1 && d.date.getDay() <= 5).map((d) => d.iso)
-  const allWeekdays = weekdays.length > 0 && weekdays.every((d) => picked[d]) && pickedDays.length === weekdays.length
+  const allWeekdays = weekdays.length > 0 && weekdays.every((d) => picked[d])
+  const toggleWeekdays = () =>
+    setPicked((p) => {
+      const next = { ...p }
+      for (const d of weekdays) {
+        if (allWeekdays) delete next[d]
+        else next[d] ??= POLL_HOURS
+      }
+      return next
+    })
 
   const create = async () => {
     setBusy(true)
@@ -73,13 +91,27 @@ function NewPoll() {
       </label>
 
       <div className="mt-4 flex items-center justify-between">
-        <span className="text-sm font-semibold text-warm">Dny na příští dva týdny</span>
-        <button
-          className="text-sm font-semibold text-green hover:underline"
-          onClick={() => setPicked(allWeekdays ? {} : Object.fromEntries(weekdays.map((d) => [d, POLL_HOURS])))}
-        >
-          {allWeekdays ? 'Zrušit výběr' : 'Všechny všední dny'}
-        </button>
+        <div className="flex w-full items-center justify-between gap-1">
+          <button
+            className="h-9 w-9 rounded-md text-lg text-warm ring-1 ring-black/10 hover:ring-green disabled:opacity-30"
+            disabled={page === 0}
+            onClick={() => setPage(page - 1)}
+            aria-label="Předchozí týdny"
+          >
+            ‹
+          </button>
+          <span className="text-center font-semibold capitalize">
+            {monthLabel(days)}
+          </span>
+          <button
+            className="h-9 w-9 rounded-md text-lg text-warm ring-1 ring-black/10 hover:ring-green disabled:opacity-30"
+            disabled={page >= MAX_PAGES - 1}
+            onClick={() => setPage(page + 1)}
+            aria-label="Další týdny"
+          >
+            ›
+          </button>
+        </div>
       </div>
       <div className="mt-2 grid grid-cols-7 gap-1.5">
         {WEEKDAYS.map((w) => (
@@ -112,6 +144,12 @@ function NewPoll() {
             </button>
           )
         })}
+      </div>
+
+      <div className="mt-2 text-right">
+        <button className="text-sm font-semibold text-green hover:underline" onClick={toggleWeekdays}>
+          {allWeekdays ? 'Zrušit všední dny' : 'Všechny všední dny v těchto týdnech'}
+        </button>
       </div>
 
       {pickedDays.length > 0 && (
