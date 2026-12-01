@@ -93,3 +93,8 @@ the container runs `prisma migrate deploy` on start, never `db push`.
 GitHub Actions → `ghcr.io/zodiakcz/lukovany-denik:{latest,sha-xxxxxxx}` → Watchtower.
 `deploy/docker-compose.yml` on the Docker VM publishes `172.17.0.1:8095`; the shared Caddy in
 the lankaparty stack routes `lukovany.lankapp.cloud` there (see HomeLab `docs/network.md`).
+
+Watchtower (`--schedule "0 0 4 * * *"`) pulls only at 04:00. To ship now: `ssh docker`, then in
+`/home/zodiak/lukovany-denik` run `docker compose pull && docker compose up -d`; back up first
+with `docker exec lukovany-denik-app-1 cp /data/denik.db /data/denik.db.bak-YYYYMMDD`.
+`/api/health` reports the deployed commit.
