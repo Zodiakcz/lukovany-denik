@@ -131,9 +131,14 @@ if (-not (Get-ServicePrincipal -Identity $app.AppId -ErrorAction SilentlyContinu
 function Invoke-Exchange([scriptblock]$Action) {
   try { & $Action }
   catch {
-    if ("$_" -match 'Enable-OrganizationCustomization') {
+    # Both mean the tenant is still being set up after Enable-OrganizationCustomization (the
+    # Organization Management role group gets its delegating rights for the Application roles
+    # only then), or this session signed in before that.
+    if ("$_" -match 'Enable-OrganizationCustomization|delegating role assignment') {
       Disconnect-ExchangeOnline -Confirm:$false | Out-Null
-      throw 'Exchange has not applied the organization customization yet. Wait 30-60 minutes and run this script again; it continues where it stopped.'
+      throw ('Exchange has not finished setting up the organization customization yet. Wait 30-60 minutes, ' +
+        'open a NEW PowerShell window and run this script again; it continues where it stopped. ' +
+        'If it keeps failing, your account must be in the Organization Management role group (Global Admin is).')
     }
     throw
   }
