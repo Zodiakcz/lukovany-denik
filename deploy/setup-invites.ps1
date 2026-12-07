@@ -83,13 +83,6 @@ if (-not $sp) {
   Write-Ok 'Enterprise app exists'
 }
 
-$cred = Add-MgApplicationPassword -ApplicationId $app.Id -PasswordCredential @{
-  displayName = 'lukovany-denik ' + (Get-Date -Format 'yyyy-MM-dd')
-  endDateTime = (Get-Date).AddYears($SecretYears)
-}
-$secret = $cred.SecretText
-Write-Ok "New client secret, valid until $($cred.EndDateTime.ToString('yyyy-MM-dd')) (put that date in your calendar)"
-
 # ---------------------------------------------------------------- Exchange RBAC
 Write-Step 'Exchange Online: scope the app to one mailbox'
 Connect-ExchangeOnline -ShowBanner:$false
@@ -97,6 +90,16 @@ Connect-ExchangeOnline -ShowBanner:$false
 $mbx = Get-EXOMailbox -Identity $Mailbox -ErrorAction SilentlyContinue
 if (-not $mbx) { throw "Mailbox $Mailbox not found" }
 Write-Ok "Mailbox $Mailbox"
+
+# A small tenant starts "dehydrated": no custom scopes or role assignments until this is run
+# once. It changes nothing else, but can take up to an hour to take effect.
+if ((Get-OrganizationConfig).IsDehydrated) {
+  Write-Note 'This tenant has never been customised in Exchange (it is "dehydrated").'
+  Write-Note 'Custom roles need Enable-OrganizationCustomization once; it changes nothing else.'
+  if (-not (Confirm-Yes 'Run Enable-OrganizationCustomization now?')) { throw 'Cannot scope the app without it' }
+  Enable-OrganizationCustomization -ErrorAction Stop
+  Write-Ok 'Organization customization enabled (it may take a while to apply)'
+}
 
 $to = Get-Recipient -Identity $InviteTo -ErrorAction SilentlyContinue
 if (-not $to) {
@@ -107,7 +110,7 @@ if (-not $to) {
     Write-Note 'It is a Microsoft 365 group: members get the invitation in their own inbox only if'
     Write-Note 'the group sends copies of conversations and events to members (or each member follows it).'
     if (Confirm-Yes "Turn that on for $InviteTo now (all current members get group mail in their inbox)?") {
-      Set-UnifiedGroup -Identity $InviteTo -AutoSubscribeNewMembers:$true -AlwaysSubscribeMembersToCalendarEvents:$true
+      Set-UnifiedGroup -Identity $InviteTo -AutoSubscribeNewMembers:$true -AlwaysSubscribeMembersToCalendarEvents:$true -ErrorAction Stop
       Get-UnifiedGroupLinks -Identity $InviteTo -LinkType Members | ForEach-Object {
         Add-UnifiedGroupLinks -Identity $InviteTo -LinkType Subscribers -Links $_.PrimarySmtpAddress -ErrorAction SilentlyContinue
       }
@@ -117,22 +120,37 @@ if (-not $to) {
 }
 
 if (-not (Get-ServicePrincipal -Identity $app.AppId -ErrorAction SilentlyContinue)) {
-  New-ServicePrincipal -AppId $app.AppId -ObjectId $sp.Id -DisplayName $AppName | Out-Null
+  New-ServicePrincipal -AppId $app.AppId -ObjectId $sp.Id -DisplayName $AppName -ErrorAction Stop | Out-Null
   Write-Ok 'Registered the app in Exchange'
 } else {
   Write-Ok 'App already registered in Exchange'
 }
 
+# Right after Enable-OrganizationCustomization these can still be refused: stop before any
+# secret is made, so a re-run later starts clean.
+function Invoke-Exchange([scriptblock]$Action) {
+  try { & $Action }
+  catch {
+    if ("$_" -match 'Enable-OrganizationCustomization') {
+      Disconnect-ExchangeOnline -Confirm:$false | Out-Null
+      throw 'Exchange has not applied the organization customization yet. Wait 30-60 minutes and run this script again; it continues where it stopped.'
+    }
+    throw
+  }
+}
+
 if (-not (Get-ManagementScope -Identity $scopeName -ErrorAction SilentlyContinue)) {
-  New-ManagementScope -Name $scopeName -RecipientRestrictionFilter "PrimarySmtpAddress -eq '$Mailbox'" | Out-Null
+  Invoke-Exchange { New-ManagementScope -Name $scopeName -RecipientRestrictionFilter "PrimarySmtpAddress -eq '$Mailbox'" -ErrorAction Stop | Out-Null }
   Write-Ok "Created scope '$scopeName'"
 } else {
   Write-Ok "Scope '$scopeName' exists"
 }
 
 if (-not (Get-ManagementRoleAssignment -Identity $assignmentName -ErrorAction SilentlyContinue)) {
-  New-ManagementRoleAssignment -Name $assignmentName -App $app.AppId -Role 'Application Calendars.ReadWrite' `
-    -CustomResourceScope $scopeName | Out-Null
+  Invoke-Exchange {
+    New-ManagementRoleAssignment -Name $assignmentName -App $app.AppId -Role 'Application Calendars.ReadWrite' `
+      -CustomResourceScope $scopeName -ErrorAction Stop | Out-Null
+  }
   Write-Ok 'Granted Application Calendars.ReadWrite on that scope'
 } else {
   Write-Ok 'Role assignment exists'
@@ -154,10 +172,15 @@ if ($other) {
 }
 
 Disconnect-ExchangeOnline -Confirm:$false | Out-Null
-Disconnect-MgGraph | Out-Null
 
-# ---------------------------------------------------------------- secret works?
-Write-Step 'Client secret: test sign-in'
+# ---------------------------------------------------------------- secret
+Write-Step 'Client secret'
+$cred = Add-MgApplicationPassword -ApplicationId $app.Id -PasswordCredential @{
+  displayName = 'lukovany-denik ' + (Get-Date -Format 'yyyy-MM-dd HH:mm')
+  endDateTime = (Get-Date).AddYears($SecretYears)
+}
+$secret = $cred.SecretText
+Write-Ok "New client secret, valid until $($cred.EndDateTime.ToString('yyyy-MM-dd')) (put that date in your calendar)"
 $ok = $false
 for ($i = 0; $i -lt 12 -and -not $ok; $i++) {
   try {
@@ -183,20 +206,47 @@ $lines = ($values.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) 
 if ($SkipServer) {
   Write-Step 'Put these into .env on the server (the secret is shown once)'
   Write-Host $lines
+  Disconnect-MgGraph | Out-Null
   return
 }
 
 Write-Step "Server: $SshHost`:$RemoteDir/.env"
-# Back up, drop old values of these keys, append the new ones. The values arrive on stdin.
-$remote = 'set -e; cd ' + $RemoteDir + '; cp .env .env.bak-$(date +%Y%m%d-%H%M%S); ' +
-  'tmp=$(mktemp); tr -d "\r" > "$tmp"; ' +
-  'keys=$(cut -d= -f1 "$tmp" | paste -sd"|" -); ' +
-  'grep -vE "^($keys)=" .env > .env.new || true; cat "$tmp" >> .env.new; echo >> .env.new; ' +
-  'chmod --reference=.env .env.new; mv .env.new .env; rm -f "$tmp"; ' +
-  'echo "   written: $(echo $keys | tr "|" " ")"'
-$lines | ssh $SshHost $remote
+# The whole script, values included, goes over ssh stdin: nothing secret on a command line, and
+# Windows PowerShell 5.1 cannot mangle the quotes of a command argument. Back up, drop the old
+# values of these keys, append the new ones.
+$remote = @'
+set -e
+cd '__DIR__'
+cp .env ".env.bak-$(date +%Y%m%d-%H%M%S)"
+tmp=$(mktemp)
+cat > "$tmp" <<'DENIK_VALUES'
+__VALUES__
+DENIK_VALUES
+keys=$(cut -d= -f1 "$tmp" | paste -sd'|' -)
+grep -vE "^($keys)=" .env > .env.new || true
+cat "$tmp" >> .env.new
+chmod --reference=.env .env.new
+mv .env.new .env
+rm -f "$tmp"
+echo "   written: $(echo "$keys" | tr '|' ' ')"
+'@
+$remote = $remote.Replace('__DIR__', $RemoteDir).Replace('__VALUES__', $lines).Replace("`r", '')
+# ASCII: no byte-order mark in front of "set -e". tr drops one anyway (its bytes never occur in
+# this ASCII text), and the CRs.
+$OutputEncoding = [System.Text.Encoding]::ASCII
+$remote | ssh $SshHost "tr -d '\015\357\273\277' | bash -s"
 if ($LASTEXITCODE -ne 0) { throw "Writing .env over ssh failed. Run again with -SkipServer and paste the values by hand." }
 Write-Ok 'Backed up the old .env next to it'
+
+# Secrets from earlier runs (including ones a failed run never delivered) are no longer needed
+# once the server has the new one.
+$old = (Get-MgApplication -ApplicationId $app.Id).PasswordCredentials |
+  Where-Object { $_.KeyId -ne $cred.KeyId -and $_.DisplayName -like 'lukovany-denik*' }
+if ($old -and (Confirm-Yes "Delete $(@($old).Count) older secret(s) of this app? The server now uses the new one.")) {
+  $old | ForEach-Object { Remove-MgApplicationPassword -ApplicationId $app.Id -KeyId $_.KeyId }
+  Write-Ok 'Older secrets deleted'
+}
+Disconnect-MgGraph | Out-Null
 
 if (Confirm-Yes 'Restart the app now so it picks up the values?') {
   ssh $SshHost "cd $RemoteDir && docker compose up -d"
