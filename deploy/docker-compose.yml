@@ -3,6 +3,11 @@
 #   ADMIN_NAME=David Polleč                     first správce, created only on an empty database;
 #   ADMIN_EMAIL=...                             the password is temporary and must be changed
 #   ADMIN_PASSWORD=...                          at the first sign-in
+#   GRAPH_TENANT_ID=...                         calendar invitations through Microsoft 365
+#   GRAPH_CLIENT_ID=...                         (CLAUDE.md, "Pozvánky do kalendáře");
+#   GRAPH_CLIENT_SECRET=...                     leave all five out and the feature is off
+#   INVITE_MAILBOX=starosta@lukovany.cz
+#   INVITE_TO=zastupitele@lukovany.cz
 services:
   app:
     image: ghcr.io/zodiakcz/lukovany-denik:latest

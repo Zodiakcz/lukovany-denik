@@ -91,6 +91,15 @@ model Poll {
   createdAt  DateTime   @default(now())
   chosenDate String? // set once someone picks the termín; voting then stops
   votes      PollVote[]
+
+  // The calendar invitation from INVITE_MAILBOX to INVITE_TO (see graph.ts), once the organizer sends it.
+  inviteEventId  String? // Graph event id in that mailbox
+  inviteOnline   Boolean   @default(false) // also a Teams meeting
+  inviteLocation String?
+  inviteMinutes  Int?
+  inviteJoinUrl  String?
+  inviteSentBy   String?
+  inviteSentAt   DateTime?
 }
 
 // One per person per poll. keyHash is the sha256 of a key kept in the voter's browser, so they

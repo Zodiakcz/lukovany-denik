@@ -84,4 +84,18 @@ export interface Poll {
   chosenDate: string | null
   votes: PollVote[]
   viewer: string | null
+  invite: PollInvite
+}
+
+// The calendar invitation sent from the obec's mailbox once the termín is chosen.
+export interface PollInvite {
+  available: boolean // the server is set up to send them
+  from: string | null
+  to: string | null
+  sentAt: string | null
+  sentBy: string | null
+  online: boolean
+  location: string | null
+  minutes: number | null
+  joinUrl: string | null
 }

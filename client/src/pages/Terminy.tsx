@@ -196,7 +196,7 @@ function PollRow({ poll, onChange }: { poll: PollSummary; onChange: () => void }
   const days = new Set(poll.dates.map(slotDay)).size
   const past = last < isoDay(new Date())
   const remove = async () => {
-    if (!confirm(`Smazat hlasování „${poll.title}“ i s hlasy?`)) return
+    if (!confirm(`Smazat hlasování „${poll.title}“ i s hlasy?${poll.chosenDate ? " Pokud odešla pozvánka do kalendáře, všem se zruší." : ""}`)) return
     await api.deletePoll(poll.slug)
     onChange()
   }

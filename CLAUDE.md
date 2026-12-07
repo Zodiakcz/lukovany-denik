@@ -39,6 +39,32 @@ answers at once.
 - `GET /termin/:slug` is rendered by the server with the poll's own `og:` tags, so the WhatsApp
   preview shows the poll title. Routes in `src/routes/polls.ts`, logic in `src/service.ts`.
 
+### Pozvánky do kalendáře
+
+Once the termín is chosen, the person who created the poll (only them, and only in the app,
+never via an AI token) can send a calendar invitation from `INVITE_MAILBOX`
+(starosta@lukovany.cz) to `INVITE_TO` (zastupitele@lukovany.cz, always that one address):
+in person only, or in person plus a Teams link. Place and length (1–3 h) are editable; it
+starts at the chosen slot. `src/graph.ts` talks to Microsoft Graph app-only (client
+credentials); the feature is off unless all five env values are set.
+
+- Sending again PATCHes the event (Outlook sends attendees an update). Teams cannot be removed
+  from an existing event, so switching Teams off cancels it and creates a new one.
+- Reopening the vote or choosing another slot cancels the sent invitation; deleting the poll
+  cancels it if the meeting is still ahead. A NOTE lands in the deník for every send.
+- If `INVITE_TO` is a Microsoft 365 group (not a distribution list), members get the
+  invitation in their own inbox only with "send copies of group conversations and events" on.
+
+Setup: `deploy/setup-invites.ps1`, run on a Windows machine as a tenant admin. It creates the
+Entra app (no API permissions, no admin consent: a tenant-wide `Calendars.ReadWrite` would open
+every mailbox) and a client secret, scopes the app in Exchange Online to `INVITE_MAILBOX` alone
+with RBAC for Applications (`New-ManagementScope` + `New-ManagementRoleAssignment -Role
+"Application Calendars.ReadWrite"`), checks it cannot reach another mailbox, and writes
+`GRAPH_TENANT_ID`, `GRAPH_CLIENT_ID`, `GRAPH_CLIENT_SECRET`, `INVITE_MAILBOX`, `INVITE_TO` into
+`.env` on the VM over ssh stdin (old `.env` backed up). Safe to re-run; each run adds a new
+secret, which is how to renew it (max 2 years). Exchange may take up to 2 hours to apply the
+scope. The mailbox needs a Teams licence for Teams invitations.
+
 ## Auth
 
 E-mail + password (scrypt), any e-mail provider. People live in `User`; entries and items refer

@@ -2,6 +2,7 @@
 // `actor` is the person acting; `via` says whether they did it in the app or through their AI.
 import crypto from 'crypto'
 import { prisma, HttpError, isPhase, activeNames, type Phase } from './lib'
+import * as graph from './graph'
 
 export type Via = 'WEB' | 'AI'
 export interface Actor {
@@ -232,6 +233,19 @@ export async function getPoll(slug: string, viewer?: string) {
     chosenDate: p.chosenDate,
     votes: p.votes.map((v) => ({ name: v.name, dates: splitDates(v.dates), updatedAt: v.updatedAt })),
     viewer: viewer ?? null,
+    // Only the organizer may send it (checked on sending); everyone sees that it went out.
+    invite: {
+      available: graph.invitesEnabled,
+      from: graph.inviteMailbox,
+      to: graph.inviteTo,
+      sentAt: p.inviteSentAt,
+      sentBy: p.inviteSentBy,
+      online: p.inviteOnline,
+      location: p.inviteLocation,
+      minutes: p.inviteMinutes,
+      // The Teams link is for the council, not for whoever the voting link reaches.
+      joinUrl: viewer ? p.inviteJoinUrl : null,
+    },
   }
 }
 
@@ -279,8 +293,14 @@ export async function choosePollDate(actor: Actor, slug: string, date: unknown) 
     throw new HttpError(400, 'Ten čas v hlasování není')
   }
   const chosen = date as string | null
+  // A sent invitation is for the old termín: call it off, the organizer sends a new one.
+  const dropInvite = !!poll.inviteEventId && chosen !== poll.chosenDate
+  if (dropInvite) await graph.cancelEvent(poll.inviteEventId!, 'Termín schůzky se mění.')
   await prisma.$transaction([
-    prisma.poll.update({ where: { id: poll.id }, data: { chosenDate: chosen } }),
+    prisma.poll.update({
+      where: { id: poll.id },
+      data: { chosenDate: chosen, ...(dropInvite ? NO_INVITE : {}) },
+    }),
     ...(chosen
       ? [
           prisma.entry.create({
@@ -296,6 +316,104 @@ export async function choosePollDate(actor: Actor, slug: string, date: unknown) 
   return getPoll(slug, actor.name)
 }
 
+const NO_INVITE = {
+  inviteEventId: null,
+  inviteOnline: false,
+  inviteLocation: null,
+  inviteMinutes: null,
+  inviteJoinUrl: null,
+  inviteSentBy: null,
+  inviteSentAt: null,
+}
+
+export const INVITE_MINUTES = [60, 90, 120, 180]
+const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
+
+// The organizer sends (or, after changes, re-sends) a calendar invitation for the chosen termín
+// from INVITE_MAILBOX to INVITE_TO: in person only, or in person with a Teams link for whoever
+// joins remotely.
+export async function sendPollInvite(
+  actor: Actor,
+  slug: string,
+  data: { online?: unknown; location?: unknown; minutes?: unknown },
+  pollUrl: string,
+) {
+  const poll = await pollBySlug(slug)
+  if (!poll.chosenDate) throw new HttpError(409, 'Nejdřív vyberte termín')
+  if (poll.createdBy !== actor.name) throw new HttpError(403, `Pozvánku posílá ${poll.createdBy}, kdo hlasování založil(a)`)
+  if (poll.chosenDate.slice(0, 10) < pragueToday()) throw new HttpError(409, 'Termín už proběhl')
+
+  const online = data.online === true
+  const location = String(data.location ?? '').trim()
+  if (!location) throw new HttpError(400, 'Napište, kde se sejdete')
+  if (location.length > 120) throw new HttpError(400, 'Místo je příliš dlouhé')
+  const minutes = Number(data.minutes)
+  if (!INVITE_MINUTES.includes(minutes)) throw new HttpError(400, 'Neplatná délka schůzky')
+
+  const day = poll.chosenDate.slice(0, 10)
+  const startMin = (poll.chosenDate.length > 10 ? Number(poll.chosenDate.slice(11)) : 17) * 60
+  const invite: graph.Invite = {
+    subject: poll.title,
+    start: `${day}T${hhmm(startMin)}:00`,
+    end: `${day}T${hhmm(startMin + minutes)}:00`,
+    location,
+    online,
+    html: [
+      `<p>${escHtml(poll.title)}: ${escHtml(slotText(poll.chosenDate))}, ${escHtml(location)}.</p>`,
+      online ? '<p>Kdo nemůže přijít osobně, připojí se přes Teams odkazem níže.</p>' : '',
+      `<p>Termín vybraný podle hlasování v Deníku obce Lukovany: <a href="${escHtml(pollUrl)}">${escHtml(pollUrl)}</a></p>`,
+      `<p>Posílá ${escHtml(actor.name)}.</p>`,
+    ].join(''),
+  }
+
+  const resend = !!poll.inviteEventId
+  let ev: { id: string; joinUrl: string | null } | null = null
+  if (poll.inviteEventId) {
+    if (poll.inviteOnline && !online) {
+      // Teams cannot be taken off an event: call the old one off and send a fresh one.
+      await graph.cancelEvent(poll.inviteEventId, 'Schůzka bude jen osobně, přijde nová pozvánka.')
+    } else {
+      ev = await graph.updateEvent(poll.inviteEventId, invite).catch((e) => {
+        if (e instanceof HttpError && e.code === 'EVENT_GONE') return null
+        throw e
+      })
+    }
+  }
+  ev ??= await graph.createEvent(invite)
+
+  await prisma.$transaction([
+    prisma.poll.update({
+      where: { id: poll.id },
+      data: {
+        inviteEventId: ev.id,
+        inviteOnline: online,
+        inviteLocation: location,
+        inviteMinutes: minutes,
+        inviteJoinUrl: ev.joinUrl,
+        inviteSentBy: actor.name,
+        inviteSentAt: new Date(),
+      },
+    }),
+    prisma.entry.create({
+      data: {
+        author: actor.name,
+        via: actor.via,
+        text:
+          `${poll.title}: ${resend ? 'změněná pozvánka' : 'pozvánka'} do kalendáře odešla z ${graph.inviteMailbox}` +
+          ` pro ${graph.inviteTo} na ${slotText(poll.chosenDate)}, ${location}${online ? ', i přes Teams' : ''}.`,
+      },
+    }),
+  ])
+  return getPoll(slug, actor.name)
+}
+
 export async function deletePoll(slug: string) {
+  const poll = await prisma.poll.findUnique({ where: { slug } })
+  if (!poll) return
+  // A meeting still ahead disappears from everyone's calendar too; a past one is left alone.
+  if (poll.inviteEventId && poll.chosenDate && poll.chosenDate.slice(0, 10) >= pragueToday()) {
+    await graph.cancelEvent(poll.inviteEventId, 'Schůzka se ruší.')
+  }
   await prisma.poll.delete({ where: { slug } }).catch(() => null)
 }

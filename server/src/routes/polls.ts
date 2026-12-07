@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { actorOf, requireUser } from '../auth'
+import { actorOf, requireSessionUser, requireUser } from '../auth'
 import * as svc from '../service'
 
 // The link is public: reading and voting need no account. Creating, choosing and deleting do.
@@ -27,6 +27,13 @@ router.post('/:slug/hlas', async (req, res) => {
 
 router.post('/:slug/termin', requireUser, async (req, res) => {
   res.json(await svc.choosePollDate(actorOf(req), String(req.params.slug), req.body?.date ?? null))
+})
+
+// Sends e-mail in the obec's name, so only from the app, never through an AI token.
+router.post('/:slug/pozvanka', requireSessionUser, async (req, res) => {
+  const slug = String(req.params.slug)
+  const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')
+  res.json(await svc.sendPollInvite(actorOf(req), slug, req.body ?? {}, `${base}/termin/${slug}`))
 })
 
 router.delete('/:slug', requireUser, async (req, res) => {

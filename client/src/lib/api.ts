@@ -65,5 +65,7 @@ export const api = {
   vote: (slug: string, data: { name: string; dates: string[]; key?: string }) =>
     request<{ key: string; poll: Poll }>(`/terminy/${slug}/hlas`, json('POST', data)),
   choosePollDate: (slug: string, date: string | null) => request<Poll>(`/terminy/${slug}/termin`, json('POST', { date })),
+  sendInvite: (slug: string, data: { online: boolean; location: string; minutes: number }) =>
+    request<Poll>(`/terminy/${slug}/pozvanka`, json('POST', data)),
   deletePoll: (slug: string) => request<Ok>(`/terminy/${slug}`, { method: 'DELETE' }),
 }

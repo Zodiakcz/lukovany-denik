@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import type { Poll } from '@/lib/types'
 import { useUser } from '@/lib/user'
 import { dayMonth, isoDay, slotDay, slotLong, slotRange, weekday } from '@/lib/format'
+import { InviteCard } from '@/components/InviteCard'
 
 // The voter's name and edit key live in this browser, so they can come back and change the answer.
 interface Stored {
@@ -146,6 +147,8 @@ export function Hlasovani() {
 
   const choose = async (d: string | null) => {
     if (d && !confirm(`Vybrat ${slotLong(d)}? Hlasování se uzavře a termín se zapíše do deníku.`)) return
+    if (!d && poll.invite.sentAt && !confirm('Pozvánka do kalendáře už odešla. Zrušením výběru se všem pozvaným zruší. Pokračovat?'))
+      return
     setPoll(await api.choosePollDate(slug, d))
   }
 
@@ -170,6 +173,8 @@ export function Hlasovani() {
           )}
         </div>
       )}
+
+      {signedIn && closed && <InviteCard poll={poll} isOrganizer={me!.name === poll.createdBy} onSent={setPoll} />}
 
       {signedIn && !closed && (
         <div className="mt-5">
